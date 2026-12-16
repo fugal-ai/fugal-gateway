@@ -12,7 +12,7 @@
 # pinned router head is the one file set not in git (deploy/tdx/README.md, "Rebuild and
 # compare"). Release history: deploy/tdx/release-notes/ and the frozen composes beside this
 # file.
-# 17b (2026-12-17): 17a's router and settings, plus the new-miner ramp's final rules (credit
+# 17b (2026-12-17; images from public commit 909415d): 17a's router and settings, plus the new-miner ramp's final rules (credit
 # only for answers paying customers paid for; final tiers), the router query bounded before
 # tokenising, and smaller fixes. 17a (2026-12-16): Fugal's own router pinned in the image
 # (head 5bcf1d72..., Qwen3.5-0.8B, lam 12.0, 9-entry menu; the SN70 follower is off), its
@@ -57,7 +57,7 @@
 # code under it changed. Rebuild them with deploy/tdx/rebuild.sh and compare.
 
 x-gateway-image: &gateway-image
-  image: us-central1-docker.pkg.dev/fugal-tdx-test/gateway-tdxtest/fugal-gateway@sha256:08450ae5b33b8265d9036accfbb846719b5eea875c591251c6223c44243c460d
+  image: us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway@sha256:4c0353570adab7eab6b137b1e70075768e505c251c542d4f6da20f0cbc013a86
 
 x-python: &python
   <<: *gateway-image
@@ -210,7 +210,7 @@ services:
   # made in this container and kept in /var/lib/fugal/tls. Ports 80 and 443 are the only
   # public ones besides the operator-only 8444.
   tls:
-    image: us-central1-docker.pkg.dev/fugal-tdx-test/gateway-tdxtest/fugal-gateway-tls@sha256:1f92cff5ae0eb5c0013677ecf40fc871e687e253b74b3fe00071af29ad8cb774
+    image: us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway-tls@sha256:f9967ef82a1f9fee9d719dc55d3be60ba3a5e0407371294ad2ef8c337802c646
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -396,10 +396,10 @@ services:
       FUGAL_ATTEST_STATE_ROOT: /var/lib/fugal
       FUGAL_ATTEST_PEERS_PUBKEY: b82774d333a616c5cf1ca523e36e931bd997b6eef9806e1179335131aac521aa
       FUGAL_ATTEST_NETWORK: finney
-      FUGAL_ATTEST_RELEASE: gateway-tdx-v2026.12.17a
-      FUGAL_ATTEST_COMMIT: c3aa002a03a9c354df13b42806a4286cccd2feea
-      FUGAL_ATTEST_IMAGE: us-central1-docker.pkg.dev/fugal-tdx-test/gateway-tdxtest/fugal-gateway@sha256:08450ae5b33b8265d9036accfbb846719b5eea875c591251c6223c44243c460d
-      FUGAL_ATTEST_APP_COMPOSE_URL: https://github.com/fugal-ai/fugal-gateway/blob/gateway-tdx-v2026.12.17a/deploy/tdx/app-compose.frozen-gateway-tdx-v2026.12.17a.json
+      FUGAL_ATTEST_RELEASE: gateway-tdx-v2026.12.17b
+      FUGAL_ATTEST_COMMIT: 909415da04fcd12e61ad69fb75ea5057e278378c
+      FUGAL_ATTEST_IMAGE: us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway@sha256:4c0353570adab7eab6b137b1e70075768e505c251c542d4f6da20f0cbc013a86
+      FUGAL_ATTEST_APP_COMPOSE_URL: https://github.com/fugal-ai/fugal-gateway/blob/gateway-tdx-v2026.12.17b/deploy/tdx/app-compose.frozen-gateway-tdx-v2026.12.17b.json
 
 volumes:
   fugal:

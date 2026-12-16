@@ -1,22 +1,20 @@
 #!/bin/sh
 # Prelaunch script - runs before starting containers
-# The sealed gateway's images are PRIVATE (owner decision 2026-12-14: no package is public
-# until the code is published). Pull them from the private Artifact Registry with the VM's
-# pull-only service account's short-lived token from the metadata server, so compose finds
-# them locally. No secret is in this file (it is measured): the token is asked for at boot
-# and kept only in a mode-700 temporary directory that is removed. The images are named BY
-# DIGEST, the same two the compose names (tests/tdx holds them equal). This is how the
-# 2026-11-27 relay test pulled its private image in fugal-tdx-test.
+# The sealed gateway's images are PUBLIC (since release 2026.12.17b), named BY DIGEST, the same
+# two the compose names (tests/tdx holds them equal). Pull them before compose starts. When the
+# VM has a service account, log in with its short-lived token from the metadata server first
+# (kept only in a mode-700 temporary directory that is removed); with none, pull anonymously.
+# No secret is in this file (it is measured).
 REG='us-central1-docker.pkg.dev'
-IMAGES='us-central1-docker.pkg.dev/fugal-tdx-test/gateway-tdxtest/fugal-gateway@sha256:08450ae5b33b8265d9036accfbb846719b5eea875c591251c6223c44243c460d us-central1-docker.pkg.dev/fugal-tdx-test/gateway-tdxtest/fugal-gateway-tls@sha256:1f92cff5ae0eb5c0013677ecf40fc871e687e253b74b3fe00071af29ad8cb774'
+IMAGES='us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway@sha256:4c0353570adab7eab6b137b1e70075768e505c251c542d4f6da20f0cbc013a86 us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway-tls@sha256:f9967ef82a1f9fee9d719dc55d3be60ba3a5e0407371294ad2ef8c337802c646'
 MD='http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token'
-if command -v curl >/dev/null 2>&1; then RAW="$(curl -sf -H 'Metadata-Flavor: Google' "$MD")"; else RAW="$(wget -qO- --header 'Metadata-Flavor: Google' "$MD")"; fi
+if command -v curl >/dev/null 2>&1; then RAW="$(curl -sf -H 'Metadata-Flavor: Google' "$MD" || true)"; else RAW="$(wget -qO- --header 'Metadata-Flavor: Google' "$MD" || true)"; fi
 TOKEN="$(printf '%s' "$RAW" | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p')"
 unset RAW
 echo "prelaunch: token length ${#TOKEN}"
 D="/tmp/regauth.$$"
 mkdir -p "$D" && chmod 700 "$D"
-if printf '%s' "$TOKEN" | DOCKER_CONFIG="$D" docker login -u oauth2accesstoken --password-stdin "$REG" 2>&1 | sed 's/^/prelaunch: login: /'; then :; fi
+if [ -n "$TOKEN" ] && printf '%s' "$TOKEN" | DOCKER_CONFIG="$D" docker login -u oauth2accesstoken --password-stdin "$REG" 2>&1 | sed 's/^/prelaunch: login: /'; then :; fi
 for IMG in $IMAGES; do
   DOCKER_CONFIG="$D" docker pull -q "$IMG" 2>&1 | sed 's/^/prelaunch: pull: /' || true
 done
