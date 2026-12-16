@@ -1,0 +1,7 @@
+{
+ "_note": "Alibaba Model Studio's pricing page, GET https://www.alibabacloud.com/help/en/model-studio/model-pricing (no key), read 2026-12-15 19:41 UTC; the Qwen 3.6 35B A3B row of the Singapore (International) table, as text with the table's cells separated by ' | '. Columns: model, scope, input range per request, input $/M, output $/M non-thinking, output $/M thinking, free quota. No per-model cached rate is published for it.",
+ "model": "qwen3.6-35b-a3b",
+ "quote": "qwen3.6-35b-a3b | International | 0<Token≤256K | $0.375 | $2.25 | $2.25 | None",
+ "input_usd_per_million": "0.375",
+ "output_usd_per_million": "2.25"
+}

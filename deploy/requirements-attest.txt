@@ -1,0 +1,10 @@
+# Attestation extras for the CONTROL environment (/opt/fugal-gateway/.venv-control: relay
+# attestation of miners) and the SayGM verifier environment (/opt/fugal-gateway-attest/.venv).
+# Not for the serving venv. Pinned exactly to the subnet's `tee` extra (fugal-subnet
+# pyproject.toml): DCAP verification is a consensus rule there, and the gateway must judge a
+# relay's quote the same way. fugal_gateway.registry.attest.DCAP_QVL_PIN must match; control
+# --check refuses to start without it (testnet rehearsal R3, 2026-12-03: every registration
+# was HTTP 500 while --check passed). aarch64 manylinux wheels exist. Not yet installed on the production server
+# (checked 2026-12-03; an earlier note here said it was): install it in both venvs at deploy
+# (the operator runbook) for the control venv, 8.3 for the SayGM verifier venv).
+dcap-qvl==0.6.3

@@ -1,0 +1,46 @@
+{
+  "schema": "fugal.inference.upstreams/1",
+  "upstreams": [
+    {
+      "provider": "openrouter",
+      "class": "marketplace",
+      "host": "openrouter.ai",
+      "paths": ["/api/v1/chat/completions"],
+      "auth": "bearer",
+      "wire": "openai",
+      "force_body": {"provider.data_collection": "deny"},
+      "force_body_siblings": {"provider": ["order", "allow_fallbacks", "require_parameters",
+                                           "zdr", "enforce_distillable_text",
+                                           "quantizations", "sort",
+                                           "preferred_min_throughput",
+                                           "preferred_max_latency", "max_price"]},
+      "upstream_headers": {"x-openrouter-metadata": "enabled"},
+      "refuse_own_key_replies": ["openrouter_metadata.is_byok", "usage.is_byok"],
+      "refuse_body_fields": ["preset", "models", "route"],
+      "refuse_model_substrings": ["@preset/"],
+      "reasoning": {
+        "reasoning.effort": ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+        "reasoning.max_tokens": {"min": 1, "max": 128000},
+        "reasoning.exclude": [true, false],
+        "reasoning.enabled": [true, false]
+      }
+    },
+    {
+      "provider": "saygm",
+      "class": "marketplace",
+      "host": "api.saygm.com",
+      "paths": ["/v1/chat/completions"],
+      "auth": "bearer",
+      "wire": "openai"
+    },
+    {
+      "provider": "venice",
+      "class": "aggregator",
+      "host": "api.venice.ai",
+      "paths": ["/api/v1/chat/completions"],
+      "auth": "bearer",
+      "wire": "openai",
+      "force_body": {"venice_parameters": {"include_venice_system_prompt": false}}
+    }
+  ]
+}

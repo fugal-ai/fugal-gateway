@@ -1,0 +1,12 @@
+{
+ "_note": "Shape of the real answer of GET https://api.saygm.com/v1/credits (the gateway's key, from the production server, 2026-12-04 16:34:50 UTC, HTTP 200): field names and types unchanged; the balance figure was replaced.",
+ "object": "credit_balance",
+ "balance": {
+  "usd": "1.234567890",
+  "nano_usd": 1234567890
+ },
+ "spent": {
+  "usd": "0.003552169",
+  "nano_usd": 3552169
+ }
+}

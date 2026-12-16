@@ -1,0 +1,10 @@
+{
+ "epoch": "pinned",
+ "head": "5bcf1d72ca6f99653ecc78c718c573c92574d35c6ac27cff9791fba49d858523.npz",
+ "head_sha256": "5bcf1d72ca6f99653ecc78c718c573c92574d35c6ac27cff9791fba49d858523",
+ "menu": "menus/f13612486aec912cf3660919cd08cb024c3e1b3c458136ea0447007e898e3ff6.json",
+ "menu_hash": "f13612486aec912cf3660919cd08cb024c3e1b3c458136ea0447007e898e3ff6",
+ "protocol": 5,
+ "uid": null,
+ "version": 1
+}

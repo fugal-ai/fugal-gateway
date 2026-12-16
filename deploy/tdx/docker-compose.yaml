@@ -1,0 +1,429 @@
+# The sealed Fugal gateway as one dstack application (docs/SEALED_GATEWAY_DESIGN.md §1).
+#
+# This file becomes the `docker_compose_file` string inside app-compose.json, and sha256 of
+# THAT file's raw bytes is the compose hash the attestation's event log names (RTMR3).
+# Every byte here, these comments included, is part of what a reader checks. A release
+# freezes it (deploy/tdx/freeze.sh); never edit a frozen copy.
+#
+# STATUS: RELEASE gateway-tdx-v2026.12.17b, production on api.fugalai.com (blue/green, state
+# handed over from the previous release). The images are PUBLIC (Artifact Registry repo
+# fugal-public in fugal-tdx-test; pull by digest) and are built from the public
+# fugal-ai/fugal-gateway and fugal-ai/fugal-core commits named below and in pins.json; the
+# pinned router head is the one file set not in git (deploy/tdx/README.md, "Rebuild and
+# compare"). Release history: deploy/tdx/release-notes/ and the frozen composes beside this
+# file.
+# 17b (2026-12-17): 17a's router and settings, plus the new-miner ramp's final rules (credit
+# only for answers paying customers paid for; final tiers), the router query bounded before
+# tokenising, and smaller fixes. 17a (2026-12-16): Fugal's own router pinned in the image
+# (head 5bcf1d72..., Qwen3.5-0.8B, lam 12.0, 9-entry menu; the SN70 follower is off), its
+# backbone in bfloat16 (Intel AMX), fugal/auto picks once per conversation, open miner entry
+# with the new-miner ramp, miners resell through Venice and SayGM only.
+#
+# Nothing per-TD and nothing secret is in here. Secrets arrive after boot over the sealed
+# channel (the `attest` container, port 8444), so every TD of one release shares one compose
+# hash. Settings that are not secret (limits, names, paths, the public Supabase URL and anon
+# key) ARE here, so they are measured.
+#
+# Where the secrets are (fugal_gateway/sealed_bundle.py, attest/provision.py):
+#   - `attest` is the ONLY writer. After a verified push it writes the checked bundle to the
+#     `secrets` tmpfs volume (/run/fugal-secrets/bundle.json, and the DNS token alone as
+#     /run/fugal-secrets/acme_dns_token for lego), and a copy to the encrypted volume
+#     (/var/lib/fugal/secrets/bundle.json). After a restart it restores the tmpfs copy from
+#     the disk copy, so the TD comes back without a push.
+#   - `gateway` and `control` read /run/fugal-secrets/bundle.json (read-only mount) and
+#     nothing else; `tls` reads only the DNS token. `live` sees no secret.
+#   - Every Python container runs as uid 10001, so the mode-600 files are readable by the
+#     processes that need them and by no one else.
+#
+# One encrypted volume (`fugal`, dstack's LUKS data disk, key sealed to the TD's vTPM),
+# mounted at /var/lib/fugal:
+#   secrets/  the bundle's disk copy (attest writes it; restored at start)
+#   journal/  the request journal (SQLite): gateway and control share it, so they cannot
+#             be split across machines
+#   miners/   registry database, snapshot, finalizer state
+#   heads/    served.json (the pinned head the router serves; /attestation reads it)
+#   data/     refreshed prices (control writes, gateway reads)
+#   live/     public site files (latency, stats, status)       -> https://<name>/live/
+#   ledger/   public per-epoch ledger                          -> https://<name>/ledger/
+#   state/    small private state (live status days, SayGM status)
+#   tls/      ACME account, certificate key and certificate (tls container only)
+# Two memory volumes (tmpfs, gone at a reboot): `secrets` (above) and `ops` (each process's
+# last log lines for the operator view, secrets redacted).
+#
+# The catalogue, the supplier connections and SayGM's approved measurements are baked into
+# the image (deploy/*.production.json at the release commit), like the supplier list.
+#
+# Images are pinned BY DIGEST. A tag that moves would leave this hash unchanged while the
+# code under it changed. Rebuild them with deploy/tdx/rebuild.sh and compare.
+
+x-gateway-image: &gateway-image
+  image: us-central1-docker.pkg.dev/fugal-tdx-test/gateway-tdxtest/fugal-gateway@sha256:08450ae5b33b8265d9036accfbb846719b5eea875c591251c6223c44243c460d
+
+x-python: &python
+  <<: *gateway-image
+  restart: unless-stopped
+  user: "10001:10001"
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  volumes:
+    - fugal:/var/lib/fugal
+    - ops:/run/fugal-ops
+  networks:
+    - fugal
+  depends_on:
+    init:
+      condition: service_completed_successfully
+  logging:
+    driver: json-file
+    options:
+      max-size: "50m"
+      max-file: "3"
+
+# The settings both gateway and control read. Not secret: measured here.
+x-common-env: &common-env
+  # The image's uid 10001 has no passwd entry; torch asks getpass.getuser() for its cache
+  # directory, which falls back to getpwuid() and fails ("uid not found: 10001"), so no head
+  # loads (first test TD, 2026-12-15). getuser() reads these first.
+  USER: fugal
+  LOGNAME: fugal
+  FUGAL_GATEWAY_JOURNAL: /var/lib/fugal/journal/journal.sqlite
+  FUGAL_GATEWAY_MINERS_DIR: /var/lib/fugal/miners
+  FUGAL_GATEWAY_CATALOG: /app/src/deploy/catalog.production.json
+  FUGAL_GATEWAY_SUPPLIERS: /app/src/deploy/suppliers.production.json
+  FUGAL_GATEWAY_PRICES: /var/lib/fugal/data/prices.json
+  FUGAL_GATEWAY_SUPPLIER_ATTESTATION: /var/lib/fugal/state/saygm-attestation.json
+  # Advisory (decision 2026-12-15, as the previous server ran): a supplier whose attestation check
+  # fails keeps serving, marked unattested in the feed, with the warning in the operator
+  # view, instead of serving nothing. SayGM moved gateways twice on 2026-12-15 and has not
+  # confirmed either; 0 restores fail-closed in a later release.
+  FUGAL_GATEWAY_SUPPLIER_ATTESTATION_ADVISORY: "1"
+  # Venice E2EE (docs/VENICE_E2EE.md; catalogue 15b's E2EE products): control attests each
+  # e2ee-* model and writes this file (public keys and measurements only); serve offers an
+  # e2ee-* route only while its model's entry is under 15 minutes old. Never advisory.
+  FUGAL_GATEWAY_VENICE_E2EE_STATUS: /var/lib/fugal/state/venice-e2ee.json
+  FUGAL_SUPABASE_URL: https://ngftadcadiavfbsfvmal.supabase.co
+  FUGAL_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5nZnRhZGNhZGlhdmZic2Z2bWFsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM4MTEyNzcsImV4cCI6MjA5OTM4NzI3N30.TcuefGiAuh8zCMuhEDBx1uM751qlynher2fukZIT4_s
+  FUGAL_GATEWAY_SEALED: "1"
+  FUGAL_GATEWAY_SEALED_BUNDLE: /run/fugal-secrets/bundle.json
+  FUGAL_GATEWAY_SEALED_WAIT_S: "86400"
+  FUGAL_GATEWAY_OPS_LOG_DIR: /run/fugal-ops
+  # State carry-over (docs/SEALED_STATE_CARRYOVER.md): serve and control start only once
+  # this TD owns the state (/var/lib/fugal/carryover/state.json is live) and stop when it
+  # is fenced or handed off.
+  FUGAL_GATEWAY_STATE_GATE: /var/lib/fugal
+  # Miner supply (mechanism 1; go-live item 10). ON from cutover with nobody invited (owner
+  # decision D4, 2026-12-14): empty ledgers publish every epoch, so validators score the
+  # path before any miner earns. Stop it without a release: POST /ops/v1/miners/supply
+  # {"on": false} (the kill switch; operator token). Invite, suspend and list miners with
+  # /ops/v1/miners/* (opsview.py).
+  FUGAL_GATEWAY_MINERS: "1"
+  FUGAL_GATEWAY_ATTESTATION: real
+  # The relay image's upstream list (providers, wires, paths). Both are baked; this line
+  # picks one. Image 2 (fugal-subnet 9743fd3; of the D2 providers it has openrouter and
+  # saygm, no venice) for the first production TD, which soft-launches on image 2. Image 3
+  # (relay 2.0.0: openrouter, saygm, venice; fugal-subnet ed43a98, not yet tagged) goes in a
+  # later frozen compose together with receipts required.
+  # 2026.12.15d (owner intent, 2026-12-15): miners launch on image 3 (relay 2.0.0:
+  # openrouter, saygm, venice; compose a4264d90, fugal-subnet 94f11ae), receipts still off.
+  # Image 2 stays on the signed approved list.
+  FUGAL_GATEWAY_RELAY_UPSTREAMS: /app/src/deploy/relay-upstreams.image3.json
+  # D7 (2026-12-14): the approved relay images are SIGNED runtime data, re-read live, not
+  # baked: a GCP firmware roll then costs a signed push, not a gateway release. The key
+  # below is the only one that can sign a list (fugal-gateway miners sign-approved); the
+  # operator pushes the document with POST /ops/v1/miners/approved. Until one is pushed no
+  # relay is admitted.
+  FUGAL_GATEWAY_RELAY_APPROVED: /var/lib/fugal/miners/relay-approved.signed.json
+  FUGAL_GATEWAY_RELAY_APPROVED_PUBKEY: eb89b850527b4ce531e2991fcd834df0d2939cb921cfccf445d39e948111d81c
+  # A signed list issued before this is refused (S6): a fresh TD has no older list to
+  # compare with. Each release sets it to the newest signed list's issued_at.
+  FUGAL_GATEWAY_RELAY_APPROVED_MIN_ISSUED_AT: "1797349524"
+  # Miners resell through Venice and SayGM only (owner decision 2026-12-16; D2 of 2026-12-14
+  # also allowed OpenRouter). Offers stored through OpenRouter stay in the registry, make no
+  # route and show provider_not_accepted.
+  FUGAL_GATEWAY_MINER_MODEL_IDS: /app/src/deploy/miner-model-ids.production.json
+  FUGAL_GATEWAY_MINER_ACCEPTED_PROVIDERS: saygm,venice
+  FUGAL_GATEWAY_MINER_REFUSED_PROVIDERS: anthropic,bedrock,cheaperinference,chutes,deepinfra,deepseek,engy,google,minimax,mistral,moonmath,moonshot,nearai,openai,openrouter,redpill,straitly,tinfoil,vertex,vertex_anthropic,xai,zai
+  # Open miner entry (docs/MINERS_OPERATIONS.md 5b; owner decision 2026-12-16): a signed write
+  # from a hotkey registered on SN70 at the finalized head is invited there and then; no
+  # invite needed. Bans: suspend (carried by the hand-off) and this baked deny list.
+  FUGAL_GATEWAY_MINERS_OPEN: "1"
+  FUGAL_GATEWAY_MINERS_DENY_FILE: /app/src/deploy/miners/deny.txt
+  # The new-miner ramp (docs/MINERS_OPERATIONS.md 6a): credited answers : requests in flight :
+  # buyer dollars collected per epoch, per hotkey. Credited answers are served answers paying
+  # customers paid for (registry/ramp.py). Final production tiers (owner, 2026-12-17).
+  FUGAL_GATEWAY_MINER_RAMP: "1"
+  FUGAL_GATEWAY_MINER_RAMP_TIERS: "0:2:5,20:4:20,80:8:80,250:-:-"
+  # Relay receipts version 2 (go-live item 8): OFF for the first production TD, which
+  # soft-launches mechanism 1 on relay image 2 (no receipts). A later frozen compose, once
+  # relay image 3 is on the approved list, sets "required" and "2.0.0", and must be live
+  # for the whole ledger epoch before validators start checking receipts.
+  FUGAL_GATEWAY_MINER_RECEIPTS: "off"
+  FUGAL_GATEWAY_MINER_MIN_RELAY_VERSION: ""
+  # The chain: OpenTensor's archive, with OnFinality's public node as the fallback when the
+  # archive lags (it ran hours behind on 2026-12-10/11).
+  FUGAL_GATEWAY_CHAIN_NETWORK: wss://archive.chain.opentensor.ai:443
+  FUGAL_GATEWAY_CHAIN_FALLBACK: wss://bittensor-finney.api.onfinality.io/public-ws
+  FUGAL_GATEWAY_NETUID: "70"
+  # Exactly as the validators set it (mainnet 4320 = 360 blocks); control refuses to start
+  # when the subnet package read another value.
+  FUGAL_EPOCH_INTERVAL: "4320"
+  # The pricing and limit settings production runs with: the non-secret settings of the
+  # server this gateway replaced (2026-12-15), less the retired default preset and the
+  # loopback-only host list.
+  FUGAL_FREE_MONTHLY_USD: "5"
+  FUGAL_FREE_DAILY_REQS: "0"
+  FUGAL_FREE_DAILY_USD: "0"
+  FUGAL_PLATFORM_CACHE_S: "60"
+  FUGAL_GATEWAY_SETTLE_DETAIL: "1"
+
+services:
+  # Once per boot: the volume's directories, owned by the service user. Exits.
+  init:
+    <<: *gateway-image
+    restart: "no"
+    user: "0:0"
+    network_mode: none
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - FOWNER
+      - DAC_OVERRIDE
+    volumes:
+      - fugal:/var/lib/fugal
+    entrypoint:
+      - /bin/sh
+      - -euc
+      - |
+        cd /var/lib/fugal
+        install -d -m 0700 -o 10001 -g 10001 secrets state carryover
+        install -d -m 0750 -o 10001 -g 10001 journal miners data
+        install -d -m 0755 -o 10001 -g 10001 heads live ledger
+        install -d -m 0700 -o 0 -g 0 tls
+
+  # TLS for api.fugalai.com ends here (design §2). Caddy + lego; the certificate key is
+  # made in this container and kept in /var/lib/fugal/tls. Ports 80 and 443 are the only
+  # public ones besides the operator-only 8444.
+  tls:
+    image: us-central1-docker.pkg.dev/fugal-tdx-test/gateway-tdxtest/fugal-gateway-tls@sha256:1f92cff5ae0eb5c0013677ecf40fc871e687e253b74b3fe00071af29ad8cb774
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /data
+      - /config
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+      - DAC_READ_SEARCH   # read /run/fugal-secrets/acme_dns_token, owned by uid 10001
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "443:443"
+      - "80:80"
+    environment:
+      - FUGAL_TLS_NAME=api.fugalai.com
+      - FUGAL_TLS_TD_ZONE=td.fugalai.com
+      - FUGAL_TLS_DNS_PROVIDER=cloudflare
+      - FUGAL_TLS_DNS_TOKEN_ENV=CF_DNS_API_TOKEN
+      - FUGAL_TLS_ACME_SERVER=letsencrypt
+    volumes:
+      - fugal:/var/lib/fugal
+      - secrets:/run/fugal-secrets:ro
+    networks:
+      fugal:
+        ipv4_address: 172.30.0.2
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+  # The public API and the router. The rule stays: ONE serving process per journal. It
+  # serves the head pinned in the image and nothing else (pinned_head.py), serves /live and
+  # /ledger, and the operator view (/ops/v1, behind the pushed operator token).
+  gateway:
+    <<: *python
+    command: ["serve"]
+    mem_limit: 10g
+    stop_grace_period: 60s
+    volumes:
+      - fugal:/var/lib/fugal
+      - ops:/run/fugal-ops
+      - secrets:/run/fugal-secrets:ro
+    environment:
+      <<: *common-env
+      FUGAL_GATEWAY_HOST: 0.0.0.0
+      FUGAL_GATEWAY_PORT: "8090"
+      FUGAL_GATEWAY_PROCESSES: "1"
+      FUGAL_GATEWAY_TRUSTED_PROXIES: 172.30.0.2
+      FUGAL_GATEWAY_PUBLIC_URL: https://api.fugalai.com
+      FUGAL_CORS_ORIGINS: https://fugalai.com
+      # Fugal's own router, pinned in the image (pins.json seed_head, dir pinned-head): the
+      # launch head 5bcf1d72... (format 2, 9-entry menu f1361248..., lam 12.0) on
+      # Qwen3.5-0.8B at 2fc06364 (fugal-core profile launch-q35_08b-2048-v1: right
+      # truncation at 2,048 tokens, as it was trained). serve refuses to start unless the
+      # router serves exactly this head, menu, protocol and lam; no reload, no follower.
+      FUGAL_GATEWAY_PINNED_HEAD: /app/data/pinned-head/current.json
+      FUGAL_GATEWAY_PINNED_HEAD_SHA256: 5bcf1d72ca6f99653ecc78c718c573c92574d35c6ac27cff9791fba49d858523
+      FUGAL_GATEWAY_SERVED_RECORD: /var/lib/fugal/heads/served.json
+      FUGAL_GATEWAY_ROUTER_MAX_INPUT_TOKENS: "2048"
+      FUGAL_BACKBONE_PROFILE: /app/core/data/profiles/launch-q35_08b-2048-v1.json
+      FUGAL_MODEL: /opt/backbones/Qwen3.5-0.8B@2fc06364715b967f1860aea9cf38778875588b17
+      # The backbone runs in bfloat16 (Intel AMX on the c3 CPU; fugal-core PR #19). Earned on
+      # this head: bf16 picks = fp32 picks on the held-out questions (release evidence).
+      FUGAL_ROUTER_COMPUTE_DTYPE: bfloat16
+      # fugal/auto picks once per conversation (handlers/sticky.py): later turns reuse the
+      # first pick for an hour after the conversation's last turn.
+      FUGAL_GATEWAY_STICKY_PICK_S: "3600"
+      FUGAL_GATEWAY_SERVE_LIVE_DIR: /var/lib/fugal/live
+      FUGAL_GATEWAY_SERVE_LEDGER_DIR: /var/lib/fugal/ledger
+      FUGAL_GATEWAY_OPS_CONTROL_URL: http://control:8091
+      FUGAL_BILL_MARGIN: "1.4"
+      FUGAL_PRICING_POLICY: aggregator=market
+      FUGAL_BILL_MARKUP_BP: "500"
+      FUGAL_BILL_MARKUP_BP_BY_CLASS: miner=0
+      FUGAL_GATEWAY_KEY_SETTINGS: "1"
+      FUGAL_GATEWAY_ZDR_WATCH_S: "900"
+      FUGAL_GATEWAY_USAGE_DETAIL: "1"
+      FUGAL_GATEWAY_SERVED_S: "300"
+      FUGAL_GATEWAY_UPTIME_S: "300"
+      # The typical prices (fugal_gateway/typical.py, 2026-12-15): what customers were
+      # charged per model and supplier, from the journal; /v1/prices price_basis "measured".
+      FUGAL_GATEWAY_TYPICAL_S: "600"
+      FUGAL_GATEWAY_OPENROUTER_MAX_PRICE: "1"
+      FUGAL_GATEWAY_PROMPT_TOKENS: openrouter=in/in,cheaperinference=in/in,saygm=in/in
+      FUGAL_GATEWAY_ROUTER_VETTED_SUPPLY: "1"
+      FUGAL_GATEWAY_SUPPLIER_WATCH_S: "300"
+      FUGAL_GATEWAY_KEY_SUPPLIERS: "1"
+      # What the house pays per UTC day above the buyer's charge on subsidized routes (the
+      # E2EE products' Venice premium; owner decision 2026-12-15: 5 dollars). Measured, so a
+      # change is a new compose hash. Past it the products pause until 00:00 UTC.
+      FUGAL_GATEWAY_SUBSIDY_DAILY_USD: "5.00"
+
+  # Reconciler, miner registry (/registry/v1, through tls), epoch ledger, the price refresh
+  # and the SayGM attestation check (the old timer, as a job).
+  control:
+    <<: *python
+    command: ["control"]
+    mem_limit: 1g
+    stop_grace_period: 60s
+    volumes:
+      - fugal:/var/lib/fugal
+      - ops:/run/fugal-ops
+      - secrets:/run/fugal-secrets:ro
+    environment:
+      <<: *common-env
+      FUGAL_GATEWAY_REGISTRY_HOST: 0.0.0.0
+      FUGAL_GATEWAY_REGISTRY_PORT: "8091"
+      FUGAL_GATEWAY_PRICE_REFRESH_S: "600"
+      FUGAL_GATEWAY_LEDGER_DIR: /var/lib/fugal/ledger
+      # The registry sits behind the tls container: rate limits read the client address
+      # from the header Caddy sets (its last entry).
+      FUGAL_GATEWAY_REGISTRY_CLIENT_HEADER: x-forwarded-for
+      # The miner terms (the sealed TD cannot run `miners terms`): version 3, the text of
+      # fugal-subnet docs/INFERENCE_MINER_TERMS.md at the pinned subnet commit. A new
+      # version is a new text file and a new release.
+      FUGAL_GATEWAY_MINERS_TERMS_VERSION: "3"
+      FUGAL_GATEWAY_MINERS_TERMS_FILE: /app/src/deploy/miner-terms.production.md
+      FUGAL_GATEWAY_MINERS_TERMS_URL: https://github.com/fugal-ai/fugal-subnet/blob/main/docs/INFERENCE_MINER_TERMS.md
+      FUGAL_GATEWAY_SAYGM_ATTEST_S: "300"
+      FUGAL_GATEWAY_SAYGM_APPROVED: /app/src/deploy/saygm-attestation.production.json
+      FUGAL_GATEWAY_VENICE_E2EE_ATTEST_S: "300"
+
+  # The site's latency, stats and status files, every minute (python -m fugal_gateway.live
+  # --every 60, the old timer as a loop).
+  live:
+    <<: *python
+    mem_limit: 512m
+    environment:
+      USER: fugal
+      LOGNAME: fugal
+    entrypoint:
+      - /app/.venv/bin/python
+      - -m
+      - fugal_gateway.live
+      - --every
+      - "60"
+      - --out
+      - /var/lib/fugal/live
+      - --journal
+      - /var/lib/fugal/journal/journal.sqlite
+      - --base-url
+      - http://gateway:8090
+      - --state
+      - /var/lib/fugal/state/live-status-days.json
+
+  # /attestation (through tls) and the sealed provisioning port 8444 (operator only;
+  # firewalled to the operator's address). The ONLY writer of the secrets. It reads the TLS
+  # key by dialling tls:443 with SNI FUGAL_ATTEST_PUBLIC_HOST, exactly what a customer's
+  # connection sees, so FUGAL_ATTEST_PUBLIC_HOST must equal the tls container's
+  # FUGAL_TLS_NAME (a test holds them equal). The supplier ids a push may carry are the
+  # baked list's, not a setting.
+  attest:
+    <<: *python
+    command: ["attest"]
+    mem_limit: 512m
+    ports:
+      - "8444:8444"
+    volumes:
+      - fugal:/var/lib/fugal
+      - ops:/run/fugal-ops
+      - secrets:/run/fugal-secrets
+      - /var/run/dstack.sock:/var/run/dstack.sock
+    environment:
+      FUGAL_ATTEST_PUBLIC_HOST: api.fugalai.com
+      FUGAL_ATTEST_TLS_CONNECT: tls:443
+      FUGAL_ATTEST_LISTEN: 0.0.0.0:8445
+      FUGAL_ATTEST_PROVISION_LISTEN: 0.0.0.0:8444
+      FUGAL_ATTEST_TRUSTED_PROXIES: 172.30.0.2/32
+      FUGAL_ATTEST_SECRETS_DIR: /run/fugal-secrets
+      FUGAL_ATTEST_SECRETS_PERSIST: /var/lib/fugal/secrets/bundle.json
+      FUGAL_ATTEST_ROUTER_FILE: /var/lib/fugal/heads/served.json
+      FUGAL_ATTEST_SAYGM_STATUS: /var/lib/fugal/state/saygm-attestation.json
+      # State carry-over: the owner of the state and the hand-off endpoints on port 8444.
+      # The peers key signs the list of images that may hand state to or take it from this
+      # TD (fugal-gateway carryover sign-peers); it is filled at the release.
+      FUGAL_ATTEST_STATE_ROOT: /var/lib/fugal
+      FUGAL_ATTEST_PEERS_PUBKEY: b82774d333a616c5cf1ca523e36e931bd997b6eef9806e1179335131aac521aa
+      FUGAL_ATTEST_NETWORK: finney
+      FUGAL_ATTEST_RELEASE: gateway-tdx-v2026.12.17a
+      FUGAL_ATTEST_COMMIT: c3aa002a03a9c354df13b42806a4286cccd2feea
+      FUGAL_ATTEST_IMAGE: us-central1-docker.pkg.dev/fugal-tdx-test/gateway-tdxtest/fugal-gateway@sha256:08450ae5b33b8265d9036accfbb846719b5eea875c591251c6223c44243c460d
+      FUGAL_ATTEST_APP_COMPOSE_URL: https://github.com/fugal-ai/fugal-gateway/blob/gateway-tdx-v2026.12.17a/deploy/tdx/app-compose.frozen-gateway-tdx-v2026.12.17a.json
+
+volumes:
+  fugal:
+  # Memory only: shared by the containers that mount them, gone at a reboot.
+  secrets:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1m,mode=0700,uid=10001,gid=10001
+  ops:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=16m,mode=0700,uid=10001,gid=10001
+
+# Dynamic addresses come only from the upper half (ip_range), so the tls container's fixed
+# 172.30.0.2 can never be handed to another container that starts first. Without it the
+# first test TD (2026-12-15) failed: compose started the containers at once, one of them
+# took .2, and tls stopped at "Address already in use".
+networks:
+  fugal:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          ip_range: 172.30.0.128/25

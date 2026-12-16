@@ -1,0 +1,10 @@
+{
+  "schema": "fugal-gateway-baked-suppliers/1",
+  "note": "The sealed gateway's supplier list (docs/SEALED_GATEWAY_DESIGN.md 3, fugal_gateway/baked.py). It ships inside the image, so it is part of what the attestation proves: with FUGAL_GATEWAY_SEALED=1 the gateway sends a request to no host this file does not name, and its catalogue, supplier connections and secrets may name no other supplier. Changing it is a new image and a new compose hash. Prices and the model catalogue stay data. 'attestation' is the rule the gateway applies to the supplier, not a claim that it is sealed: 'none' means it is not checked (Venice today; OpenRouter, which serves the router's pinned call until gate 5).",
+  "suppliers": [
+    {"supplier_id": "venice", "hosts": ["api.venice.ai"], "attestation": "none"},
+    {"supplier_id": "saygm", "hosts": ["api.saygm.com"], "attestation": "saygm-tdx"},
+    {"supplier_id": "openrouter", "hosts": ["openrouter.ai"], "attestation": "none"}
+  ],
+  "miners": {"allowed": true, "attestation": "fugal-relay-tdx"}
+}

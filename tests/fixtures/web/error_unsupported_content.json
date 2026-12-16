@@ -1,0 +1,8 @@
+{
+  "_note": "A named-model request carrying a content part or block whose input cannot be bounded before the call: a file, document, audio or video part (chat) or a document block (messages), a type this gateway does not know, or a part without a type, anywhere, tool results included (2026-12-05, review of ce72337). Refused before anything is reserved or called: nothing is billed. Also X-Fugal-Error-Code. The message names the model and the types found. Text, images, tool calls and tool results, and thinking history pass.",
+  "error": {
+    "message": "openai/gpt-6.1-sol: content of type file is not supported: a named model is sent text, images, tool calls and tool results only (the input of a file, document, audio or video part cannot be bounded before the call); send the text, or images of the pages",
+    "type": "invalid_request_error",
+    "code": "unsupported_content"
+  }
+}

@@ -1,0 +1,21 @@
+[project]
+name = "fugal-gateway-verify"
+version = "0.1.0"
+description = "Check the Fugal gateway's TDX attestation from your own machine (and the operator's sealed push)"
+requires-python = ">=3.10"
+dependencies = [
+    "cryptography>=42",
+    # Intel DCAP quote verification. Pinned to the version fugal-subnet's validators run.
+    "dcap-qvl==0.6.3",
+]
+
+[project.scripts]
+fugal-verify = "verify_gateway:main"
+fugal-gateway-push = "gateway_push:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+only-include = ["verify_gateway.py", "gateway_push.py", "LICENSE-fugal-subnet.txt"]

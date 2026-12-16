@@ -1,0 +1,3361 @@
+{
+ "schema": "fugal.gateway.catalog/1",
+ "version": "production-2026-12-10a",
+ "note": "Production catalog (stage 1 cutover 2026-11-28; Anthropic and Google named models added 2026-11-29 for the inference launch; DeepSeek V4.1 Flash 1017, GLM 5.3, Kimi K3.1 Pro and Grok 4.7 added for relay image 2, read 2026-11-30 UTC, NOT to be installed before image 2's real relay test serves each of them: the operator runbook. fugal/auto plus named models from OpenAI, Anthropic, Google, DeepSeek, Z.ai, Moonshot and xAI. Install only together with market pricing (the operator runbook), 8.1): under cost x FUGAL_BILL_MARGIN a named model can bill above its list price. Every named model has one gateway-side route, OpenRouter with the owner's key (charged under the pricing policy in force: legacy_margin, OpenRouter's reported cost x FUGAL_BILL_MARGIN, or market, cost + markup capped at the list price); miners add their own routes through the registry. Prices, USD per million tokens -> picodollars per token. Row tags: subnet-v3b-2026-11-17 = fugal-core data/subnet/models_v3b.json (verbatim copy of fugal-subnet routing_data/models_v3b.json at commit 066c601, v0.6.0, copied 2026-11-17; the subnet's pinned OpenRouter prices); subnet-v2-2026-11-17 = models_v2.json from the same copy; subnet-menu-dbc51dcd79fd3d1f = the subnet's v5 menu of epoch 26640; openrouter-list-2026-11-28 = OpenRouter's public list read 2026-11-28 (gpt-4o-mini: walkthrough/prodtest/box/catalog.json; gemini-3.5-flash-lite: walkthrough/run2/gw/catalog-sweep.json). Each Anthropic and Google row's sources and the real requests that proved it are in the pull request that added it (Catalog: Anthropic and Google named models for launch). Official cached and cache-write rates (2026-12-05, prompt caching; docs/WEB_CONTRACT.md \"Prompt caching\"): each named product's retail row now carries the maker's cached-input rate (cached_in_pico) and, where the maker charges for writing to the cache, its write rates (cache_write_pico: Anthropic's 5-minute write, OpenAI's only write; cache_write_1h_pico: Anthropic's 1-hour write); the in/out rates are unchanged, so each such row has a new row id naming its source and date and a new sha256. Tags: anthropic-pricing-2026-12-04 = https://platform.claude.com/docs/en/about-claude/pricing read 2026-12-04 (Haiku 5.5 up to 100,000 prompt tokens $0.10 in, $0.125 5-minute write, $0.20 1-hour write, $0.01 cache hit, $0.50 out; Sonnet 5.5 $2 / $2.50 / $4 / $0.10 / $10; Opus 5.5 $4 / $5 / $8 / $0.20 / $20; Fable 5.2 $8 / $10 / $16 / $0.20 / $40; cache hits on Opus and Sonnet 5.5 are 0.05x input and on Fable 5.2 0.025x, per the page's footnotes); openai-pricing-2026-12-04 = https://developers.openai.com/api/docs/pricing read 2026-12-04, standard tier, prompts up to 272K (gpt-6-luna $0.10 in, $0.01 cached, $0.125 write, $0.50 out; gpt-6.1-terra $1 / $0.05 / $1.25 / $5; gpt-6.1-sol and gpt-6.2-sol $2 / $0.10 / $2.50 / $10; gpt-6.2-astra $8 / $0.40 / $10 / $40; OpenAI's prompt-caching guide read the same day: 'cache writes cost 1.25x the standard, uncached input-token rate for the default 30-minute lifetime'; the 12-hour write is Responses API only and not used here); google-pricing-2026-12-04 = https://aistudio.google.com/docs/pricing (redirected from ai.google.dev) read 2026-12-04, paid standard tier: gemini-4-hydrogen context caching $0.075, gemini-3.5-flash-lite $0.03 (implicit caching: 'You pay no storage fees and no cache-write surcharges', https://aistudio.google.com/docs/caching read 2026-12-05); deepseek-pricing-peak-2026-12-05 = https://api-docs.deepseek.com/quick_start/pricing read 2026-12-05, deepseek-flash at PEAK, cache hit $0.006 (the row stays the peak price); zai-pricing-2026-12-05 = https://docs.z.ai/guides/overview/pricing read 2026-12-05, GLM-5.3 cached input $0.26, storage 'Limited-time Free', no write fee listed; xai-pricing-2026-12-05 = https://docs.grok.com/docs/models (redirected from docs.x.ai) read 2026-12-05, grok-4.7 under 200k cached $0.50; moonshot-pricing-2026-11-30 keeps its tag: kimi-k3.1-pro cache hit $0.20 from Moonshot's page source read 2026-11-30 (the page's tables did not load on 2026-12-05; SayGM's published_retail ceiling in tests/fixtures/prices/saygm_models_2026-12-04.json gives the same $0.20); its $2.00 / $4.00 cache writes are equal to and twice the input rate and apply only to explicitly requested lifetimes the gateway does not send, so no write rate is stated. gpt-4o-mini keeps its row (cached $0.075, OpenRouter list 2026-11-28; OpenAI's page read 2026-12-04 agrees: $0.15 / $0.075 / $0.60). Each named product also says how its maker caches (prompt_caching): explicit for the four Claude models (cache_control markers), automatic for the rest. Cross-check: SayGM's published_retail ceilings in the same fixture equal these cached and write rates for every model it lists. Prompt-size limits (max_input_tokens: a larger prompt is refused 400 before any call, by the gateway's own estimate): claude-haiku-5.5 100000 (Anthropic's pricing page, read 2026-11-29: $0.10 / $0.50 for prompts up to 100,000 tokens, $0.50 / $2.50 over); the five gpt-6* rows 272000 (OpenAI's pricing page, read 2026-11-29: 'Short context: <=272K input tokens. Long context: >272K', at higher prices; OpenRouter's endpoints showed min_prompt_tokens 272000 on 2026-11-18). No limit: Sonnet 5.5, Opus 5.5, Fable 5.2 (Anthropic's page: the full 1M context at standard pricing), gemini-3.5-flash-lite and gemini-4-hydrogen (Google's page read 2026-11-29 lists no prompt-size tier for either), gpt-4o-mini (no long-context rate on OpenAI's page). gemini-3.8-flash is not in this catalog (owner 2026-11-29: untested with miners; next batch, the operator runbook. TO CONFIRM before serving: every price against openrouter.ai/api/v1/models on the day, and that OpenRouter still lists each id; a changed price is a new row_id and sha256 (docs/SUPPLIERS.md). Image-2 rows: deepseek-pricing-peak-2026-11-30 = DeepSeek's pricing page (https://api-docs.deepseek.com/quick_start/pricing, read 2026-11-30 01:10 UTC): deepseek-flash, version DeepSeek-V4.1-Flash-1017, $0.30 / $1.20 at peak (01:00-04:00 and 06:00-10:00 UTC, Monday to Friday, except Chinese public holidays) and $0.15 / $0.60 off-peak (cache miss). The row is the PEAK price (review of PR #18): under market pricing the bill is cost + 5% capped at the row, so an off-peak call still bills about $0.1575 / $0.63, and no route (the OpenRouter fallback included) sells below cost at peak; flat rows cannot express the two windows. OpenRouter's model-level price for deepseek/deepseek-v4.1-flash-1017 read 2026-11-30 03:14 UTC is $0.30 / $1.20 with $0.15 / $0.60 off-peak overrides by UTC window (an earlier read at 01:04 UTC, inside the peak window, was recorded as $0.15 / $0.60 and is not relied on), and Cheaper Inference's /markets page states the list as $0.30 / $1.20; Chutes charges $0.195 / $0.78 (read 03:14 UTC); zai-pricing-2026-11-30 = Z.ai's pricing page (https://docs.z.ai/guides/overview/pricing, read 2026-11-30 01:10 UTC): GLM-5.3 $1.40 / $4.40, cached $0.26, no prompt-size tier; moonshot-pricing-2026-11-30 = Moonshot's pricing page (https://platform.kimi.ai/docs/pricing/chat, page source read 2026-11-30 03:14 UTC; its table renders from the page's script, which is why a text fetch showed it empty): kimi-k3.1-pro $2.00 / $10.00, cache hit $0.20, cache write $2.00 (5 min) and $4.00 (1 h), no context-length tier, 1,048,576-token context; xai-pricing-2026-11-30 = xAI's pricing page (https://docs.x.ai/docs/pricing, read 2026-11-30 01:10 UTC): grok-4.7 $2.00 / $6.00 under 200k prompt tokens (cached $0.50), $4.00 / $12.00 for all tokens of a request of 200k prompt tokens or more, so max_input_tokens 199999 (the higher price applies from 200k). The image-2 rows gained their cached rates on 2026-12-05 (above). The OpenRouter fallback route of each image-2 product is not pinned to a provider: OpenRouter may send it to a quantised endpoint (the operator runbook). SayGM routes (added 2026-12-03, owner decision: SayGM enabled as a Fugal-paid supplier; the operator runbook: one route saygm:<product> per product SayGM serves (13: the five gpt-6* models, the four Claude models, both Gemini models, DeepSeek V4.1 Flash 1017, Kimi K3.1 Pro; not gpt-4o-mini or Grok 4.7, which SayGM does not list, and not GLM 5.3, left out under the release-precision rule), class marketplace (Best price only), cost_source reported (settlement uses SayGM's own usage.cost). The upstream model ids are deploy/miner-model-ids.production.json's saygm map (SayGM's public /v1/models, read 2026-11-30; gpt-6-luna served through a relay in the image-2 test). Each price row is an ESTIMATE used only to order selection (row ids est/saygm/...): SayGM's floor, pricing with basis cheapest_eligible_offer in its keyless /v1/models, which already includes SayGM's buyer markup, floats as miner offers change, and is guaranteed only with the x-gm-routing: cheapest header the suppliers file forces. Tag floor-2026-11-30T1419Z = read 2026-11-30 14:19 UTC (an internal note section 3); floor-2026-11-30T0104Z = read 2026-11-30 01:04 UTC (PROVIDERS-BATCH-2.md section 8.1; gpt-6.1-terra and gpt-6.1-sol were not in the 14:19 table). Every row is at or below its product's list price on both rates (checked by the loader). Cheaper Inference and Engy routes (added 2026-12-03, owner decisions recorded in deploy/suppliers.production.json; the operator runbook: both force a zero-retention flag on every request, so their routes are zero-retention routes; since 2026-12-05 (owner decision: Zero retention is a whitelist of supplier classes, contracts/types.py PRESET_CLASSES, and resold supply is not on it) they serve Best price only, never the zdr preset; cost_source reported; rows are estimates for ordering (row ids est/...). Cheaper Inference (class reseller): 12 routes at its ZDR prices from the HTML of its /markets page, read 2026-11-30 01:04 UTC (an internal note section 8.1; tag zdr-markets-2026-11-30T0104Z), model ids from deploy/miner-model-ids.production.json (claude-haiku-5.5 served through a relay in the image-2 test). Left out: claude-fable-5.2 (no zero-retention route), z-ai/glm-5.3 (precision undocumented), deepseek-v4.1-flash-1017 (ZDR input read $0.007 per million, below every endpoint OpenRouter lists: not trusted) and kimi-k3.1-pro (ZDR input read $0.14 per million against a $2 list, a single reading: not trusted until re-read with a key). Engy (class marketplace): DeepSeek V4.1 Flash 1017 $0.06 / $0.24, GLM 5.3 $0.98 / $3.08, Kimi K3.1 Pro $0.24 / $6.00, from its public /v1/models, read 2026-11-30 01:04 and again 14:22 UTC with the same figures (PROVIDERS-BATCH-2.md section 8.1, SAYGM-COMPARISON-2026-11-30.md section 3; tag models-2026-11-30T1422Z); deepseek-v4.1-flash-1017 served through a relay in the image-2 test; precision not published (its example miner runs fp8). Every row is below its product's list price on both rates. Taken out 2026-12-03 after the live supplier-test --all on the production server (owner-approved): saygm:anthropic/claude-fable-5.2, saygm:google/gemini-3.5-flash-lite and saygm:google/gemini-4-hydrogen (SayGM refused the request on each route with the ids claude-fable-5-2, gemini-3.5-flash-lite, gemini-4-hydrogen; the right ids, or whether SayGM serves them to buyers, are not confirmed: re-add each with its id read from SayGM's /v1/models); cheaperinference:x-ai/grok-4.7 (reported 1,222 input tokens, 1,152 of them cached, for a prompt of about 14: an unexplained hidden prompt, billed to the buyer). Probe rows added 2026-12-03 after the testnet rehearsal (TESTNET-R3-2026-12-03.md finding 2): gpt-6-luna and gpt-6.1-terra probe at effort none, 16 tokens; gpt-6.1-sol, gpt-6.2-sol and gpt-6.2-astra at effort low, 256 tokens, 60 s. 2026-12-04 (owner decision on what the site shows): each SayGM route carries a shown_price, SayGM's highest current offer (price_range.route_ceiling) from its /v1/models read 2026-12-04 16:30:41 UTC (tests/fixtures/prices/saygm_models_2026-12-04.json); only /v1/prices shows it. Its price stays the floor estimate of 2026-11-30, which orders selection (what a call is usually billed). The only guaranteed cap is the list price. Zero retention through the aggregator (2026-12-05, owner decision: the direct aggregator is acceptable for Zero retention when called on its zero-data-retention endpoints only): routes openrouter:zdr:<product> (zdr_endpoints: true) send provider {zdr: true, data_collection: deny} on every call and serve the Zero retention preset only, priced like the other OpenRouter routes (OpenRouter's reported cost; capped at the official price under market pricing). They exist for 7 products (CORRECTION 2026-12-05, review of 89ca858: this note first said all their listed endpoints report safety_retention false; DeepSeek's set includes Google Vertex with safety retention. Each route now carries zdr_providers, sent as provider.only on every call: the providers OpenRouter's public list (GET https://openrouter.ai/api/v1/endpoints/zdr, read 2026-12-05 05:52 UTC, 1,056 endpoints) showed for the model with safety_retention false and none true, so google-vertex is not on DeepSeek's list; the zero-retention watch, suppliers/zdr_watch.py, takes a route out of service when that changes): claude-haiku-5.5, claude-sonnet-5.5 and claude-opus-5.5 (Google Vertex and Amazon Bedrock only), deepseek-v4.1-flash-1017, glm-5.3, kimi-k3.1-pro and grok-4.7 (many providers, several quantised: fp4 / fp8, as the unpinned OpenRouter route already allows). Left out: the five gpt-6* models and gpt-4o-mini (their zero-retention set includes OpenAI's own endpoints with safety_retention true: OpenRouter's ZDR page says Safety Retention endpoints stay eligible under a per-request zdr unless the account is set to ZDR only), gemini-3.5-flash-lite and gemini-4-hydrogen (every listed endpoint safety_retention true), and claude-fable-5.2 (none listed). Each still has to be confirmed by one real call at release (the operator runbook). Second review pass (2026-12-05, production-2026-12-05d): DeepSeek V4.1 Flash 1017's retail row is its OFF-PEAK (lower) official price at all times, $0.15 / $0.60, cache hit $0.003 (https://api-docs.deepseek.com/quick_start/pricing read 2026-12-05: peak 01:00-04:00 and 06:00-10:00 UTC Monday to Friday 'except Chinese public holidays', whose dates the page does not list, so the windows cannot be encoded exactly; the cap is the lower rate so it is never above the official price in force; at peak an OpenRouter call can then sell below cost, recorded as shortfall), and its SayGM route's shown_price (route ceiling $0.2472, above that list) is removed. Long-context official rates (long_context, applying to the whole request above the threshold): Haiku 5.5 above 100,000 input tokens $0.50 in, $0.625 5-minute write, $1 1-hour write, $0.05 cache hit, $2.50 out (Anthropic's page read 2026-12-04); gpt-6-luna above 272,000 $0.20 / $0.02 cached / $0.75, gpt-6.1-terra $2 / $0.10 / $7.50, gpt-6.1-sol and gpt-6.2-sol $4 / $0.20 / $15, gpt-6.2-astra $16 / $0.80 / $60 (OpenAI's page read 2026-12-04), each with a write rate of 1.25x its long-context input ('cache writes cost 1.25x the standard, uncached input-token rate', OpenAI's prompt-caching guide read 2026-12-04; SayGM's published retail agrees for every gpt-6 model); grok-4.7 at 200,000 prompt tokens or more $4 / $1 cached / $12 (docs.grok.com read 2026-12-05). Rows with long-context rates have new ids (-lc). Third review pass (2026-12-05): each zero-retention route's zdr_providers is what the zero-retention watch's rule (suppliers/zdr_watch.py) keeps on the recorded listing tests/fixtures/zdr/openrouter_endpoints_zdr_2026-12-05.json: the providers ALL of whose endpoints for the model report safety_retention false AND charge at or below the official price in force (input, output, cached input); so xai is off Grok's list (its priority endpoint is dearer) and DeepSeek's list keeps only the providers at or below its off-peak price. All seven routes keep at least one provider. Zero retention serves only while the watch (FUGAL_GATEWAY_ZDR_WATCH_S, required) holds a fresh good reading. Tool-use allowance (production-2026-12-05f, review of ce72337): Anthropic adds a hidden tool-use system prompt whenever tools are present (pricing page, Tool use pricing, read 2026-12-05: Haiku 5.5 286 tokens with tool_choice auto or none and 406 with any or tool; Sonnet 5.5 and Opus 5.5 286 with auto or none, the any/tool cell blank; Fable 5.2 not listed). Each Claude product carries tools_allowance_tokens, added to its input allowance when a request carries tools: 512 for Haiku, Sonnet and Opus 5.5 (406 x 1.25, rounded up), 1024 for Fable 5.2 (the table's largest figure, 804, x 1.25, rounded up). Loader rules (production-2026-12-05g, review of a5e4f28): every named model states tools_allowance_tokens (0 where the maker publishes no hidden tool prompt: the OpenAI, Google, DeepSeek, Z.ai, Moonshot and xAI models), and a product with max_input_tokens carries its long-context rates. 2026-12-06 (production-2026-12-06a): official_rows for seven router-menu models that are not named products (the router's official-price cap and hold now use their maker's cached-input rate instead of 0); nine more menu models have no trustworthy in-repo maker price and stay capped at menu rates with cache reads at 0 (tests/catalog/test_menu_official_rows.py EXCEPTIONS). 2026-12-06 (production-2026-12-06b, review 2): the Gemini 3.8 Flash and Qwen4 Max rows were OpenRouter promotion prices (discount 0.5 and 0.05 in the listing), not standard maker prices: moved to official_exceptions; gpt-6.2-sol-pro carries its measured input allowance (2048); the exceptions now live in the catalog (official_exceptions) so the operator check can compare the live menu. 2026-12-08 (production-2026-12-08c; owner decisions of 2026-12-07, review-8 precision exclusions, and 2026-12-08 live 151-route probe; full notes in an internal note): the launch catalogue, 52 named models (CATALOGUE-RESEARCH-2026-12-07.md Part 4a's 53 less Mistral Large 4, which the owner took off before release on 2026-12-07: Mistral publishes two prices for it, $0.50 / $1.50 (mistral.ai/pricing) and $0.70 / $2.10 (docs.mistral.ai per-model table), and the only supplier, OpenRouter, charges $0.70 / $2.10, so at the lower official price every call would sell about 30% below cost; it returns when Mistral's price is confirmed). 36 products added, each official row from the maker's own page read 2026-12-07 18:51-19:55 UTC and quoted in sources/official-us-labs-2026-12-07.md (OpenAI, Anthropic, Google Gemini API, xAI, Amazon), sources/official-china-labs-2026-12-07.md (DeepSeek, Moonshot, Z.ai, Alibaba Qwen, MiniMax, Tencent) and sources/official-other-labs-2026-12-07.md (Mistral, Meta, Google Vertex for Gemma 4 26B, Amazon Ergo); row tags <maker>-pricing-2026-12-07 (-lc where the row carries the maker's long-context rates, which apply to the whole request above the threshold; such a product also has max_input_tokens at the threshold, as before). Rules applied: DeepSeek V4 Pro 0813 at its OFF-PEAK rate like V4.1 Flash (owner decision 6); Amazon Ergo 1.0 at its Global profile ($1 / $3, cached $0.03, 30-minute write $1.25), the lower of AWS's two; MiniMax M3 at its charged 'Permanent 50% off' price with its >512K tier; Gemma 4 26B at Google's Vertex AI price (the Gemini API has no paid tier for it). Qwen (qwen4-max, qwen3.8-max-0902, qwen3.8-flash, qwen4-35b-a3b, qwen3.8-27b): Alibaba publishes no per-model cached rate, so their rows state none (owner decision 8): cached input is then billed and capped at the row's input rate (PriceRow.cached_rate), never at a discount; they claim no prompt_caching. Claude models added carry tools_allowance_tokens 1024 (Fable 5.2's bound; their own figures are not in the sources). No existing official rate changed: every existing row equals the 2026-12-07 read (OpenAI's cache write is now named a 30-minute write at 1.25x input, as the row already has). Menu models now named (gemini-3.8-flash, gemini-4-carbon, gemini-4-neon, qwen4-max, muse-wonder, muse-spark-1.3, muse-ember) leave official_exceptions / official_rows: the router's cap for them is now the product's official row (Carbon at $4 / $20 since Google's 2026-12-01 rise, Gemini 3.8 Flash at $0.75 / $3.75 until it doubles on 2027-01-01: the operator runbook 'Dated changes'). Routes: one OpenRouter route per new product (slug = product id, present in OpenRouter's 2026-12-07 listing); zero-retention routes (openrouter:zdr:<product>) for every named product the zero-retention watch's rule leaves a provider for on OpenRouter's 2026-12-07 list (sources/supplier-prices-2026-12-07.json zdr_endpoints), the existing seven kept; Chutes and Venice are never on a zdr_providers list (owner decision 3; venice removed from GLM 5.3's). SayGM (marketplace), Cheaper Inference (reseller) and Engy (marketplace) routes with the exact ids of their raw listings read 2026-12-07 18:48 UTC (sources/raw-saygm-models-2026-12-07T1848Z.json, raw-cheaperinference-markets-2026-12-07T1848Z.json, raw-engy-models-2026-12-07T1848Z.json); their price rows are ordering estimates as before (SayGM floor, est/saygm/.../floor-2026-12-07T1848Z, with shown_price = its route_ceiling; Cheaper Inference its zdr price; Engy its listed price), rounded up to whole picodollars. Left out (each with its reason in the build notes): SayGM on every Gemini id and on Fable 5.2 (refused in the 2026-12-03 live test), on GLM, Qwen and Kimi K3 open-weight ids (release-precision rule; Kimi K3 floor output $8.48/M below every listed endpoint, review 8); Cheaper Inference on Fable 5.2, MiniMax M4 and Gemini 4 Neon (no zero-retention route; Gemini 4 Neon answered 503 zdr_capacity_unavailable in the 2026-12-08 live probe), Grok 4.7 and 4.3 (hidden prompt, 2026-12-03), GLM 5.4, GLM 5.3, GLM 5.3 Flash, Ergo 1.0 (open-weight bf16), MiniMax M3 and Hy4 Flash (priced below every listed full-precision endpoint: a reduced copy is implied), DeepSeek V4.1 Flash 1017 and Kimi K3.1 Pro (production's exclusions stand) and 'mistral-small' (not the id mistral-small-2603); Engy on Ergo 1.0 (not zero-retention at Engy: the forced flag answers 503), Qwen4 35B, Qwen3.8 27B and Kimi K3 (output priced below every listed full-precision endpoint, review 8). Off the named catalogue (owner decisions 4 and 9): the Part 4c open-weight ids and the blocked ids (gpt-6.2-sol-pro and the other '-pro' ids, retired DeepSeek snapshots); none was a named product. Live-probed 2026-12-08 on the production server (tools/probe_new_routes.py, catalogue/probe-2026-12-08.txt): all 150 kept routes passed. 2026-12-09 (production-2026-12-09a, made by hand on the production server; committed 2026-12-10 as production-2026-12-09b, which adds only this note; tools/catalog_2026_12_09.py regenerates its routes from 08c and the two public model lists): 14 routes, owner decisions of 2026-12-09 confirmed 2026-12-10, which replace decision 3 of 2026-12-07 ('Chutes and Venice are not suppliers'). Chutes (marketplace, Best price only): 6 routes at its listed prices (llm.chutes.ai/v1/models, read 2026-12-09); four are Chutes '-TEE' models run in confidential VMs and quantised (Gemma 4 26B fp4, Qwen3.8 27B fp8, Qwen4 35B A3B fp4, Kimi K3 mxfp4), two are not TEE (GLM 5.3 as zai-org/GLM-5.3, Qwen3.8 Max 0902 as Qwen/Qwen3.8-Max-0902) and are served by hosts Chutes does not name. Venice (aggregator, Direct only like OpenRouter): 8 routes at its listed prices (api.venice.ai/api/v1/models, read 2026-12-09). Its two models Venice marks 'private' (Gemma 4 26B; MiniMax M3, sold by Venice as minimax-m3-preview) carry zdr_endpoints: they serve Best price, Direct only and Zero retention. For Venice that flag adds nothing to the request: the zero-retention claim rests on Venice's published policy that it runs private models itself and keeps nothing, which we cannot inspect (the same limit as OpenRouter's zero-retention endpoints, there narrowed by the watch's allow-list). Its six 'anonymized' models (Claude Opus 5, Opus 5.5, Sonnet 5, Sonnet 5.5, GPT-6 Luna, GPT-4o mini) are passed on to their maker and are never zero-retention routes. Venice's default system prompt is turned off on every call by the suppliers file's request rule (venice_parameters.include_venice_system_prompt false). OpenRouter's zdr_providers allow-lists still never name Chutes or Venice, and plain OpenRouter routes tell OpenRouter to ignore both: we buy from them directly. Every route is at or below its product's official row. 2026-12-10 (production-2026-12-10a; owner decision 2026-12-10: Chutes only where its own list marks the model confidential_compute true ('-TEE') AND it is not a four-bit copy; reduced four-bit copies are not sold under the full model's name, 8-bit is accepted). Chutes keeps one route, qwen/qwen3.8-27b as Qwen/Qwen3.8-27B-TEE (quantization fp8 in Chutes' list, root Qwen/Qwen3.8-27B-FP8). Removed: chutes:z-ai/glm-5.3 and chutes:qwen/qwen3.8-max-0902 (confidential_compute false, hosts Chutes does not name), chutes:google/gemma-4-26b-a4b-it (TEE, nvfp4), chutes:qwen/qwen4-35b-a3b (TEE, nvfp4) and chutes:moonshotai/kimi-k3 (TEE, mxfp4). The upstream id does not show the quantisation; this note and Chutes' list do. All five products stay on sale through their other suppliers. 159 routes.",
+ "products": [
+  {
+   "id": "fugal/auto",
+   "kind": "auto",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 32000
+  },
+  {
+   "id": "openai/gpt-6-luna",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/openai/gpt-6-luna/openai-pricing-2026-12-04-lc",
+    "in_pico": 100000,
+    "out_pico": 500000,
+    "cached_in_pico": 10000,
+    "cache_write_pico": 125000,
+    "long_context": {
+     "above_input_tokens": 272000,
+     "in_pico": 200000,
+     "out_pico": 750000,
+     "cached_in_pico": 20000,
+     "cache_write_pico": 250000
+    },
+    "sha256": "6366fa18c4ef3863ae803072f4743a5d36ea800f3eb11721a0e33421a9418ed4"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "max_input_tokens": 272000,
+   "capabilities": {
+    "efforts": [
+     "none",
+     "minimal",
+     "low",
+     "medium",
+     "high",
+     "xhigh"
+    ],
+    "tools_need_effort": "none",
+    "image_tokens": 36000,
+    "refuses_params": [
+     "stop"
+    ],
+    "source": "observed 2026-11-29 (walkthrough run2 lab, OpenAI direct): none, low, high accepted; a tool call refused unless reasoning_effort is none (400, param reasoning_effort); minimal, medium, xhigh from documentation; image_tokens: not listed by name on the page; bounded at the largest the page documents for its newest patch models (gpt-6-astra, gpt-5.6-sol/terra/luna: multiplier 1.2, default detail auto sized as original, up to 30,000 patches per image, an image over that rejected): 30,000 x 1.2 = 36000 (https://developers.openai.com/api/docs/guides/images-vision, read 2026-11-29); refuses_params stop: observed 2026-11-29 03:53 UTC (walkthrough lab retest oa-stop5, OpenAI direct: 400 unsupported_parameter, param stop, 'Unsupported parameter: 'stop' is not supported with this model.'); probe: observed 2026-12-03 (testnet rehearsal R3, OpenAI direct through an attested relay): a 16-token probe with no reasoning setting got 400 'Could not finish the message because max_tokens or model output limit was reached' (it reasoned through the cap); with reasoning_effort none it answered 200 (6 tokens, 0 reasoning). So the probe sends effort none, 16 tokens",
+    "probe": {
+     "max_tokens": 16,
+     "effort": "none"
+    }
+   },
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "openai/gpt-6.1-terra",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/openai/gpt-6.1-terra/openai-pricing-2026-12-04-lc",
+    "in_pico": 1000000,
+    "out_pico": 5000000,
+    "cached_in_pico": 50000,
+    "cache_write_pico": 1250000,
+    "long_context": {
+     "above_input_tokens": 272000,
+     "in_pico": 2000000,
+     "out_pico": 7500000,
+     "cached_in_pico": 100000,
+     "cache_write_pico": 2500000
+    },
+    "sha256": "3a4f9f1bbd248208344b9b74c81297fb14fd2a02869e4664224bbf3e94b92212"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "max_input_tokens": 272000,
+   "capabilities": {
+    "efforts": [
+     "none",
+     "low",
+     "medium",
+     "high",
+     "xhigh"
+    ],
+    "image_tokens": 36000,
+    "source": "observed 2026-11-29 (walkthrough run2 lab and direct sweep, OpenAI direct): low, medium, high accepted; max refused (400 unsupported_value). none, minimal, xhigh from documentation (OpenAI reasoning_effort values); image_tokens: not listed by name on the page; bounded at the largest the page documents for its newest patch models (gpt-6-astra, gpt-5.6-sol/terra/luna: multiplier 1.2, default detail auto sized as original, up to 30,000 patches per image, an image over that rejected): 30,000 x 1.2 = 36000 (https://developers.openai.com/api/docs/guides/images-vision, read 2026-11-29); efforts corrected to none, low, medium, high, xhigh (no minimal): observed 2026-11-29 03:50 UTC (walkthrough lab, OpenAI direct: OpenAI's own list of accepted reasoning_effort values in its 400 unsupported_value message); probe: observed 2026-12-03 (testnet rehearsal R3, OpenAI direct through an attested relay): a 16-token probe with no reasoning setting got 400 'Could not finish the message because max_tokens or model output limit was reached' (it reasoned through the cap); with reasoning_effort none it answered 200 (6 tokens, 0 reasoning). So the probe sends effort none, 16 tokens (gpt-6.1-terra: by analogy with gpt-6-luna, its efforts include none; not observed)",
+    "probe": {
+     "max_tokens": 16,
+     "effort": "none"
+    }
+   },
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "openai/gpt-6.1-sol",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/openai/gpt-6.1-sol/openai-pricing-2026-12-04-lc",
+    "in_pico": 2000000,
+    "out_pico": 10000000,
+    "cached_in_pico": 100000,
+    "cache_write_pico": 2500000,
+    "long_context": {
+     "above_input_tokens": 272000,
+     "in_pico": 4000000,
+     "out_pico": 15000000,
+     "cached_in_pico": 200000,
+     "cache_write_pico": 5000000
+    },
+    "sha256": "0ee223d47f9267558398c67219ab8d2971bcf697b78b08a2da78138a08286aec"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "max_input_tokens": 272000,
+   "capabilities": {
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh"
+    ],
+    "image_tokens": 36000,
+    "source": "observed 2026-11-29 (walkthrough run2 lab and direct sweep, OpenAI direct): low, medium, high accepted; max refused (400 unsupported_value). none, minimal, xhigh from documentation (OpenAI reasoning_effort values); image_tokens: not listed by name on the page; bounded at the largest the page documents for its newest patch models (gpt-6-astra, gpt-5.6-sol/terra/luna: multiplier 1.2, default detail auto sized as original, up to 30,000 patches per image, an image over that rejected): 30,000 x 1.2 = 36000 (https://developers.openai.com/api/docs/guides/images-vision, read 2026-11-29); efforts corrected to low, medium, high, xhigh (no none, no minimal): observed 2026-11-29 03:50 UTC (walkthrough lab, OpenAI direct: OpenAI's own list of accepted reasoning_effort values in its 400 unsupported_value message); probe: by analogy with gpt-6-luna's 16-token failure (testnet rehearsal R3, 2026-12-03), not observed: these models refuse effort none, so the probe sends their lowest documented effort, low, with 256 tokens and 60 s (a route whose provider cannot carry a reasoning setting sends the cap alone)",
+    "probe": {
+     "max_tokens": 256,
+     "effort": "low",
+     "timeout_s": 60
+    }
+   },
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "openai/gpt-6.2-sol",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/openai/gpt-6.2-sol/openai-pricing-2026-12-04-lc",
+    "in_pico": 2000000,
+    "out_pico": 10000000,
+    "cached_in_pico": 100000,
+    "cache_write_pico": 2500000,
+    "long_context": {
+     "above_input_tokens": 272000,
+     "in_pico": 4000000,
+     "out_pico": 15000000,
+     "cached_in_pico": 200000,
+     "cache_write_pico": 5000000
+    },
+    "sha256": "4e51f4b2bf202df1051f5865b4b12bf1269341d1671533fe50125acd924ed65b"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "max_input_tokens": 272000,
+   "capabilities": {
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh"
+    ],
+    "image_tokens": 36000,
+    "source": "observed 2026-11-29 (walkthrough run2 lab and direct sweep, OpenAI direct): low, medium, high accepted; max refused (400 unsupported_value). none, minimal, xhigh from documentation (OpenAI reasoning_effort values); image_tokens: not listed by name on the page; bounded at the largest the page documents for its newest patch models (gpt-6-astra, gpt-5.6-sol/terra/luna: multiplier 1.2, default detail auto sized as original, up to 30,000 patches per image, an image over that rejected): 30,000 x 1.2 = 36000 (https://developers.openai.com/api/docs/guides/images-vision, read 2026-11-29); efforts corrected to low, medium, high, xhigh (no none, no minimal): observed 2026-11-29 03:50 UTC (walkthrough lab, OpenAI direct: OpenAI's own list of accepted reasoning_effort values in its 400 unsupported_value message); probe: by analogy with gpt-6-luna's 16-token failure (testnet rehearsal R3, 2026-12-03), not observed: these models refuse effort none, so the probe sends their lowest documented effort, low, with 256 tokens and 60 s (a route whose provider cannot carry a reasoning setting sends the cap alone)",
+    "probe": {
+     "max_tokens": 256,
+     "effort": "low",
+     "timeout_s": 60
+    }
+   },
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "openai/gpt-6.2-astra",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/openai/gpt-6.2-astra/openai-pricing-2026-12-04-lc",
+    "in_pico": 8000000,
+    "out_pico": 40000000,
+    "cached_in_pico": 400000,
+    "cache_write_pico": 10000000,
+    "long_context": {
+     "above_input_tokens": 272000,
+     "in_pico": 16000000,
+     "out_pico": 60000000,
+     "cached_in_pico": 800000,
+     "cache_write_pico": 20000000
+    },
+    "sha256": "3f96797fb5df1b864e8a42b61412bee0c10608b2991cbb25df45aef4cf1f4ca8"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "max_input_tokens": 272000,
+   "capabilities": {
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh"
+    ],
+    "image_tokens": 36000,
+    "source": "observed 2026-11-29 (walkthrough run2 lab and direct sweep, OpenAI direct): low, medium, high accepted; max refused (400 unsupported_value). none, minimal, xhigh from documentation (OpenAI reasoning_effort values); image_tokens: not listed by name on the page; bounded at the largest the page documents for its newest patch models (gpt-6-astra, gpt-5.6-sol/terra/luna: multiplier 1.2, default detail auto sized as original, up to 30,000 patches per image, an image over that rejected): 30,000 x 1.2 = 36000 (https://developers.openai.com/api/docs/guides/images-vision, read 2026-11-29); efforts corrected to low, medium, high, xhigh (no none, no minimal): observed 2026-11-29 03:50 UTC (walkthrough lab, OpenAI direct: OpenAI's own list of accepted reasoning_effort values in its 400 unsupported_value message); probe: by analogy with gpt-6-luna's 16-token failure (testnet rehearsal R3, 2026-12-03), not observed: these models refuse effort none, so the probe sends their lowest documented effort, low, with 256 tokens and 60 s (a route whose provider cannot carry a reasoning setting sends the cap alone)",
+    "probe": {
+     "max_tokens": 256,
+     "effort": "low",
+     "timeout_s": 60
+    }
+   },
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "openai/gpt-4o-mini",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/openai/gpt-4o-mini/openrouter-list-2026-11-28",
+    "in_pico": 150000,
+    "out_pico": 600000,
+    "cached_in_pico": 75000,
+    "sha256": "f45ff6b0b29b49677445be377058413340464eca5d6c0e4e7f0ee15ed04bf809"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 16000,
+   "capabilities": {
+    "image_tokens": 48169,
+    "source": "image_tokens: documented tile method, 2833 base + 5667 per 512-px tile, at most 8 tiles after the high-detail resize (2048 x 768): 48169 (https://developers.openai.com/api/docs/guides/images-vision, read 2026-11-29)"
+   },
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "anthropic/claude-haiku-5.5",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/anthropic/claude-haiku-5.5/anthropic-pricing-2026-12-04-lc",
+    "in_pico": 100000,
+    "out_pico": 500000,
+    "cached_in_pico": 10000,
+    "cache_write_pico": 125000,
+    "cache_write_1h_pico": 200000,
+    "long_context": {
+     "above_input_tokens": 100000,
+     "in_pico": 500000,
+     "out_pico": 2500000,
+     "cached_in_pico": 50000,
+     "cache_write_pico": 625000,
+     "cache_write_1h_pico": 1000000
+    },
+    "sha256": "b45016405566c5936057a2e3aa9078e3793cc6f44d69e7629d624ee0401246ee"
+   },
+   "prompt_caching": "explicit",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "max_input_tokens": 100000,
+   "capabilities": {
+    "thinking": "adaptive",
+    "refuses_params": [
+     "temperature",
+     "top_p",
+     "top_k"
+    ],
+    "source": "thinking adaptive: reported by the walkthrough lab run 2026-11-29 (thinking enabled with a budget refused 400, adaptive accepted); refuses temperature and top_p: observed 2026-11-29 03:45 UTC (walkthrough lab, Anthropic direct: temperature 0 and top_p 0.5 each refused 400, '`temperature` is deprecated for this model'); top_k by analogy with Opus 5.5 and Sonnet 5.5 (documentation, supplier survey 2026-11-28), not observed (docs/CONTRACTS.md 2b)"
+   },
+   "tools_allowance_tokens": 512,
+   "tools_allowance_note": "Anthropic's pricing page, Tool use pricing, https://platform.claude.com/docs/en/about-claude/pricing read 2026-12-05: the tool use system prompt is 286 tokens (tool_choice auto, none) and 406 (any, tool) on Claude Haiku 5.5; allowance = 406 x 1.25, rounded up to 512 (review of ce72337)"
+  },
+  {
+   "id": "anthropic/claude-sonnet-5.5",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/anthropic/claude-sonnet-5.5/anthropic-pricing-2026-12-04",
+    "in_pico": 2000000,
+    "out_pico": 10000000,
+    "cached_in_pico": 100000,
+    "cache_write_pico": 2500000,
+    "cache_write_1h_pico": 4000000,
+    "sha256": "c13b7c437fd668e75ce83f4fb37155e3d9ac3b4a8dbda1a4c5308855318f15a8"
+   },
+   "prompt_caching": "explicit",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "capabilities": {
+    "refuses_params": [
+     "temperature",
+     "top_p",
+     "top_k"
+    ],
+    "source": "from documentation (supplier survey 2026-11-28), docs/CONTRACTS.md 2b; forced tool_choice (required or a named tool) is also refused 400 by Anthropic for this model (documentation, supplier survey 2026-11-28; seen through OpenRouter in the 2026-11-29 relay sweep), which this row cannot express: such a request fails clearly"
+   },
+   "tools_allowance_tokens": 512,
+   "tools_allowance_note": "Anthropic's pricing page, Tool use pricing, https://platform.claude.com/docs/en/about-claude/pricing read 2026-12-05: the tool use system prompt is 286 tokens (auto, none) on Claude Sonnet 5.5, the any/tool cell blank; allowance = 406 (Haiku 5.5's and Opus 5's any/tool figure, the family's largest) x 1.25, rounded up to 512 (review of ce72337)"
+  },
+  {
+   "id": "anthropic/claude-opus-5.5",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/anthropic/claude-opus-5.5/anthropic-pricing-2026-12-04",
+    "in_pico": 4000000,
+    "out_pico": 20000000,
+    "cached_in_pico": 200000,
+    "cache_write_pico": 5000000,
+    "cache_write_1h_pico": 8000000,
+    "sha256": "cafd200bc98e3c112729744cd084e0d9a9d86b8e9d04f552a088f7c47f2819aa"
+   },
+   "prompt_caching": "explicit",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "capabilities": {
+    "refuses_params": [
+     "temperature",
+     "top_p",
+     "top_k"
+    ],
+    "source": "from documentation (supplier survey 2026-11-28), docs/CONTRACTS.md 2b; forced tool_choice is also refused 400 for this model (documentation, supplier survey 2026-11-28), which this row cannot express: such a request fails clearly"
+   },
+   "tools_allowance_tokens": 512,
+   "tools_allowance_note": "Anthropic's pricing page, Tool use pricing, https://platform.claude.com/docs/en/about-claude/pricing read 2026-12-05: the tool use system prompt is 286 tokens (auto, none) on Claude Opus 5.5, the any/tool cell blank; allowance = 406 (Haiku 5.5's and Opus 5's any/tool figure, the family's largest) x 1.25, rounded up to 512 (review of ce72337)"
+  },
+  {
+   "id": "anthropic/claude-fable-5.2",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/anthropic/claude-fable-5.2/anthropic-pricing-2026-12-04",
+    "in_pico": 8000000,
+    "out_pico": 40000000,
+    "cached_in_pico": 200000,
+    "cache_write_pico": 10000000,
+    "cache_write_1h_pico": 16000000,
+    "sha256": "c570a33d6b41e37bc7fc5605f9b1eaeb683fc71717ace3c449f31f633279d5f4"
+   },
+   "prompt_caching": "explicit",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "tools_allowance_tokens": 1024,
+   "tools_allowance_note": "Anthropic's pricing page, Tool use pricing, https://platform.claude.com/docs/en/about-claude/pricing read 2026-12-05: the tool use system prompt is not listed for Claude Fable 5.2; allowance = 804 (the table's largest figure, Claude Opus 4.7 any/tool) x 1.25, rounded up to 1024 (review of ce72337)"
+  },
+  {
+   "id": "google/gemini-3.5-flash-lite",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/google/gemini-3.5-flash-lite/google-pricing-2026-12-04",
+    "in_pico": 300000,
+    "out_pico": 2500000,
+    "cached_in_pico": 30000,
+    "sha256": "1f5c62af6f10aa9c0ead5095fa7d46ffa76e51cccaa55f07c8663e2b8de643c5"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 65536,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "google/gemini-4-hydrogen",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/google/gemini-4-hydrogen/google-pricing-2026-12-04",
+    "in_pico": 1500000,
+    "out_pico": 7500000,
+    "cached_in_pico": 75000,
+    "sha256": "33c4050b83d0044023f15922146e38f203f22ca356af49a3bd01d84253818e52"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 65536,
+   "capabilities": {
+    "probe": {
+     "max_tokens": 512,
+     "timeout_s": 60
+    },
+    "source": "probe: observed 2026-11-29 (walkthrough run2): Google direct with no reasoning setting and maxOutputTokens 300 thought 123 tokens before a 5-token answer (STOP, 5.9 s; relay tap 04:07 UTC, journal 01M8JQSPWN8BV023DZC9BTKC8Y); through OpenRouter at effort high 99 and 103 of 104 and 108 output tokens were reasoning (relay sweeps 2026-11-29 00:15 and 01:40 UTC). A 16-token probe was never tried on it; 512 tokens covers the observed thinking about four times over (as gemini-3.8-flash's row, docs/CONTRACTS.md 2b). No reasoning effort is set: none was observed directly"
+   },
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "deepseek/deepseek-v4.1-flash-1017",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/deepseek/deepseek-v4.1-flash-1017/deepseek-pricing-offpeak-2026-12-05",
+    "in_pico": 150000,
+    "out_pico": 600000,
+    "cached_in_pico": 3000,
+    "sha256": "a76e8bd539d0590122225bebcafcb8e41077b47071d76b453d30387efb9bbe13"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "capabilities": {
+    "efforts": [
+     "none",
+     "low",
+     "high",
+     "max"
+    ],
+    "probe": {
+     "max_tokens": 512,
+     "timeout_s": 60
+    },
+    "source": "efforts: from documentation, not observed: DeepSeek's reasoning_effort values none, low, high, max, as the relay's deepseek entry carries them (fugal-subnet-inference relay/clouds fbf3d1c, from https://api-docs.deepseek.com/guides/thinking_mode, read 2026-11-28); probe: DeepSeek's pricing page (https://api-docs.deepseek.com/quick_start/pricing, read 2026-11-30 01:10 UTC) says deepseek-flash thinks by default ('Supports both non-thinking and thinking (default) modes'), so a 16-token probe may end before any answer; 512 tokens and 60 s as Gemini 4 Hydrogen's row, no effort (a probe effort could not be carried by the routes whose relay entry has no reasoning list: Straitly, SayGM, Chutes). Not observed: the image-2 relay test confirms it"
+   },
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "z-ai/glm-5.3",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/z-ai/glm-5.3/zai-pricing-2026-12-05",
+    "in_pico": 1400000,
+    "out_pico": 4400000,
+    "cached_in_pico": 260000,
+    "sha256": "4787c7a56b17d39d0430a3b2840728bbd08c363a63053cea90de27da2d7ceb21"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "capabilities": {
+    "probe": {
+     "max_tokens": 512,
+     "timeout_s": 60
+    },
+    "source": "probe: GLM-5.3 reasons on every request ('Reasoning is always on', Straitly's model list https://api.straitly.ai/v1/models read 2026-11-30 01:04 UTC; Z.ai's own reasoning field is thinking.type, relay/clouds fbf3d1c), so a 16-token probe may end before any answer; 512 tokens and 60 s as Gemini 4 Hydrogen's row, no effort. No efforts row: Z.ai documents thinking on or off, not effort levels, and no effort was observed. Not observed: the image-2 relay test confirms it"
+   },
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "moonshotai/kimi-k3.1-pro",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/moonshotai/kimi-k3.1-pro/moonshot-pricing-2026-11-30",
+    "in_pico": 2000000,
+    "out_pico": 10000000,
+    "cached_in_pico": 200000,
+    "sha256": "85b4ed95165dd53f8d8d61da292c93cef71801125c83415988096788c23aa3fa"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "capabilities": {
+    "efforts": [
+     "low",
+     "high",
+     "max"
+    ],
+    "probe": {
+     "max_tokens": 1024,
+     "timeout_s": 120
+    },
+    "source": "efforts: from documentation, not observed: 'K3.1 Pro always has thinking mode enabled and supports configuring its reasoning effort with the top-level reasoning_effort request field. Reasoning effort supports low, high, and max (default max)' (https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart.md, read 2026-11-30 01:15 UTC); probe: it always thinks, at effort max by default, so 1024 tokens and 120 s, no effort (a probe effort could not be carried by the routes whose relay entry has no reasoning list: Straitly, SayGM). Not observed: the image-2 relay test confirms it"
+   },
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "x-ai/grok-4.7",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/x-ai/grok-4.7/xai-pricing-2026-12-05-lc",
+    "in_pico": 2000000,
+    "out_pico": 6000000,
+    "cached_in_pico": 500000,
+    "long_context": {
+     "above_input_tokens": 199999,
+     "in_pico": 4000000,
+     "out_pico": 12000000,
+     "cached_in_pico": 1000000
+    },
+    "sha256": "db1192430c15c0c60b0994db3ea39a4c03c80923736837d6d41089096493b334"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 125000,
+   "max_input_tokens": 199999,
+   "capabilities": {
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh"
+    ],
+    "probe": {
+     "max_tokens": 512,
+     "timeout_s": 60
+    },
+    "source": "efforts: from documentation, not observed: xAI's reasoning_effort values none, low, medium, high, xhigh with none refused by some models (relay/clouds fbf3d1c, docs/INFERENCE_UPSTREAMS.md reasoning table, from https://docs.x.ai/docs/guides/reasoning, read 2026-11-28); none left out until observed, as Straitly's list describes Grok 4.7 as 'configurable reasoning (low through xhigh)' (https://api.straitly.ai/v1/models, read 2026-11-30 01:04 UTC); probe: 512 tokens and 60 s, no effort, as for the other reasoning models here. max_output_tokens 125000: the smallest any mapped provider lists (Straitly's max_output_tokens for grok-4.7). Not observed: the image-2 relay test confirms it"
+   },
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "openai/gpt-5.6-sol",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/openai/gpt-5.6-sol/openai-pricing-2026-12-07-lc",
+    "in_pico": 5000000,
+    "out_pico": 30000000,
+    "cached_in_pico": 500000,
+    "cache_write_pico": 6250000,
+    "long_context": {
+     "above_input_tokens": 272000,
+     "in_pico": 10000000,
+     "out_pico": 45000000,
+     "cached_in_pico": 1000000,
+     "cache_write_pico": 12500000
+    },
+    "sha256": "5683da4d25680fc9906a542335109f49eb0402e144e0f3e47f9786332b581ec0"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "max_input_tokens": 272000,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "openai/gpt-5.6-terra",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/openai/gpt-5.6-terra/openai-pricing-2026-12-07-lc",
+    "in_pico": 2000000,
+    "out_pico": 12000000,
+    "cached_in_pico": 200000,
+    "cache_write_pico": 2500000,
+    "long_context": {
+     "above_input_tokens": 272000,
+     "in_pico": 4000000,
+     "out_pico": 18000000,
+     "cached_in_pico": 400000,
+     "cache_write_pico": 5000000
+    },
+    "sha256": "17c662a8540a09c4064ed04b42598922dba157c464ddd07740fbcdb8651ac9fe"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "max_input_tokens": 272000,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "openai/gpt-5.6-luna",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/openai/gpt-5.6-luna/openai-pricing-2026-12-07-lc",
+    "in_pico": 200000,
+    "out_pico": 1200000,
+    "cached_in_pico": 20000,
+    "cache_write_pico": 250000,
+    "long_context": {
+     "above_input_tokens": 272000,
+     "in_pico": 400000,
+     "out_pico": 1800000,
+     "cached_in_pico": 40000,
+     "cache_write_pico": 500000
+    },
+    "sha256": "7bcaeee91e2d79a6216b885b33bec08ea483b81ead71944f4870ccd367453ea3"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "max_input_tokens": 272000,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "openai/gpt-5.5",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/openai/gpt-5.5/openai-pricing-2026-12-07-lc",
+    "in_pico": 5000000,
+    "out_pico": 30000000,
+    "cached_in_pico": 500000,
+    "long_context": {
+     "above_input_tokens": 272000,
+     "in_pico": 10000000,
+     "out_pico": 45000000,
+     "cached_in_pico": 1000000
+    },
+    "sha256": "0ea82d9435cd9484ade4787e076cd3c1ea9ac5316b0a5086423421b432dd72dd"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "max_input_tokens": 272000,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "openai/gpt-5.4",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/openai/gpt-5.4/openai-pricing-2026-12-07-lc",
+    "in_pico": 2500000,
+    "out_pico": 15000000,
+    "cached_in_pico": 250000,
+    "long_context": {
+     "above_input_tokens": 272000,
+     "in_pico": 5000000,
+     "out_pico": 22500000,
+     "cached_in_pico": 500000
+    },
+    "sha256": "9a5b463c581e8f0ebf83e47ebcb33b090b3fae3eb21d36fa0c4a1d13faa9c121"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "max_input_tokens": 272000,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "openai/gpt-5.4-mini",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/openai/gpt-5.4-mini/openai-pricing-2026-12-07",
+    "in_pico": 750000,
+    "out_pico": 4500000,
+    "cached_in_pico": 75000,
+    "sha256": "6c751afee4cf589215c196406a57c75f47fd45abbfc3e06227554bdd60b8a18b"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "anthropic/claude-opus-5",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/anthropic/claude-opus-5/anthropic-pricing-2026-12-07",
+    "in_pico": 5000000,
+    "out_pico": 25000000,
+    "cached_in_pico": 500000,
+    "cache_write_pico": 6250000,
+    "cache_write_1h_pico": 10000000,
+    "sha256": "6ad373bb6b893b64a78e900f0973ad871bc716f33b28fd1090b3c3120f9bb0ba"
+   },
+   "prompt_caching": "explicit",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "tools_allowance_tokens": 1024,
+   "tools_allowance_note": "Anthropic adds a hidden tool-use system prompt when tools are present; its per-model figure for this model is not in the 2026-12-07 sources, so the bound is Claude Fable 5.2's 1024 (the largest figure of the pricing page's Tool use table read 2026-12-05, 804, x 1.25, rounded up)"
+  },
+  {
+   "id": "anthropic/claude-sonnet-5",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/anthropic/claude-sonnet-5/anthropic-pricing-2026-12-07",
+    "in_pico": 2000000,
+    "out_pico": 10000000,
+    "cached_in_pico": 200000,
+    "cache_write_pico": 2500000,
+    "cache_write_1h_pico": 4000000,
+    "sha256": "51d8f7e842076274f7eb098ba1e8e81200f5a3ca1c490060226901eb42fc9f18"
+   },
+   "prompt_caching": "explicit",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "tools_allowance_tokens": 1024,
+   "tools_allowance_note": "Anthropic adds a hidden tool-use system prompt when tools are present; its per-model figure for this model is not in the 2026-12-07 sources, so the bound is Claude Fable 5.2's 1024 (the largest figure of the pricing page's Tool use table read 2026-12-05, 804, x 1.25, rounded up)"
+  },
+  {
+   "id": "anthropic/claude-opus-4.8",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/anthropic/claude-opus-4.8/anthropic-pricing-2026-12-07",
+    "in_pico": 5000000,
+    "out_pico": 25000000,
+    "cached_in_pico": 500000,
+    "cache_write_pico": 6250000,
+    "cache_write_1h_pico": 10000000,
+    "sha256": "6fa2b7f26a4ede6bc8b19617b67b68692b0376fbb564063165868c304d9cf473"
+   },
+   "prompt_caching": "explicit",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "tools_allowance_tokens": 1024,
+   "tools_allowance_note": "Anthropic adds a hidden tool-use system prompt when tools are present; its per-model figure for this model is not in the 2026-12-07 sources, so the bound is Claude Fable 5.2's 1024 (the largest figure of the pricing page's Tool use table read 2026-12-05, 804, x 1.25, rounded up)"
+  },
+  {
+   "id": "anthropic/claude-sonnet-4.6",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/anthropic/claude-sonnet-4.6/anthropic-pricing-2026-12-07",
+    "in_pico": 3000000,
+    "out_pico": 15000000,
+    "cached_in_pico": 300000,
+    "cache_write_pico": 3750000,
+    "cache_write_1h_pico": 6000000,
+    "sha256": "d350b0abd4afccd5af24850176ae64982857ddba831ea373c1695ecfc6419ca9"
+   },
+   "prompt_caching": "explicit",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "tools_allowance_tokens": 1024,
+   "tools_allowance_note": "Anthropic adds a hidden tool-use system prompt when tools are present; its per-model figure for this model is not in the 2026-12-07 sources, so the bound is Claude Fable 5.2's 1024 (the largest figure of the pricing page's Tool use table read 2026-12-05, 804, x 1.25, rounded up)"
+  },
+  {
+   "id": "anthropic/claude-haiku-4.5",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/anthropic/claude-haiku-4.5/anthropic-pricing-2026-12-07",
+    "in_pico": 1000000,
+    "out_pico": 5000000,
+    "cached_in_pico": 100000,
+    "cache_write_pico": 1250000,
+    "cache_write_1h_pico": 2000000,
+    "sha256": "64f8210796129eeb71dc6e8f8bd9810999bab68b7d34a7d2395547715e9a372b"
+   },
+   "prompt_caching": "explicit",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 64000,
+   "tools_allowance_tokens": 1024,
+   "tools_allowance_note": "Anthropic adds a hidden tool-use system prompt when tools are present; its per-model figure for this model is not in the 2026-12-07 sources, so the bound is Claude Fable 5.2's 1024 (the largest figure of the pricing page's Tool use table read 2026-12-05, 804, x 1.25, rounded up)"
+  },
+  {
+   "id": "google/gemini-4-neon",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/google/gemini-4-neon/google-pricing-2026-12-07",
+    "in_pico": 3000000,
+    "out_pico": 15000000,
+    "cached_in_pico": 150000,
+    "sha256": "6f685854866301cb268783a8cbd9085508099a7d89b006a9de5079a242533aad"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 65536,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "google/gemini-4-carbon",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/google/gemini-4-carbon/google-pricing-2026-12-07",
+    "in_pico": 4000000,
+    "out_pico": 20000000,
+    "cached_in_pico": 200000,
+    "sha256": "9844243a0e2d15c25d5ce0de95670befdace09c959fc4ee05536e0466a52e85a"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 65536,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "google/gemini-3.8-flash",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/google/gemini-3.8-flash/google-pricing-2026-12-07",
+    "in_pico": 750000,
+    "out_pico": 3750000,
+    "cached_in_pico": 75000,
+    "sha256": "fc8b8df20a4cc351e091f046662a10f2777e7abcdc9c03ef82e470eed11e469a"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 65536,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "google/gemini-3.1-flash-lite",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/google/gemini-3.1-flash-lite/google-pricing-2026-12-07",
+    "in_pico": 250000,
+    "out_pico": 1500000,
+    "cached_in_pico": 25000,
+    "sha256": "1296d07d427e820b65e12e1f37b9c845a0fcef3d1c10cc00f7b24f10ae624de1"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 65536,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "google/gemini-3.1-pro-preview",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/google/gemini-3.1-pro-preview/google-pricing-2026-12-07-lc",
+    "in_pico": 2000000,
+    "out_pico": 12000000,
+    "cached_in_pico": 200000,
+    "long_context": {
+     "above_input_tokens": 200000,
+     "in_pico": 4000000,
+     "out_pico": 18000000,
+     "cached_in_pico": 400000
+    },
+    "sha256": "4e2c797ac8207cf1e118ffc20fa7c81d98d3134255e003e5fb6803bc3e0819a9"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 65536,
+   "max_input_tokens": 200000,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "google/gemma-4-26b-a4b-it",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/google/gemma-4-26b-a4b-it/google-vertex-pricing-2026-12-07",
+    "in_pico": 150000,
+    "out_pico": 600000,
+    "cached_in_pico": 15000,
+    "sha256": "b257bbc1de190128278201f8867f7db3311b04c3a5de505c8f8c0f85fe5a0cfe"
+   },
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "x-ai/grok-4.3",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/x-ai/grok-4.3/xai-pricing-2026-12-07-lc",
+    "in_pico": 1250000,
+    "out_pico": 2500000,
+    "cached_in_pico": 200000,
+    "long_context": {
+     "above_input_tokens": 199999,
+     "in_pico": 2500000,
+     "out_pico": 5000000,
+     "cached_in_pico": 400000
+    },
+    "sha256": "3bf35e936942e4b873e8bda84da97dadaa46828137fa464661f205e5c3638eb9"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_input_tokens": 199999,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "deepseek/deepseek-v4-pro-0813",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/deepseek/deepseek-v4-pro-0813/deepseek-pricing-offpeak-2026-12-07",
+    "in_pico": 660000,
+    "out_pico": 1980000,
+    "cached_in_pico": 22000,
+    "sha256": "24cba298f7a3f90eb6b86218eb233d2117ffd3789dc03be5d0ac9ab739bcc779"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 384000,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "moonshotai/kimi-k3",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/moonshotai/kimi-k3/moonshot-pricing-2026-12-07",
+    "in_pico": 3000000,
+    "out_pico": 15000000,
+    "cached_in_pico": 300000,
+    "sha256": "e2231d1f6d8ac88adc47bb98f7854aded1dfdb133fe5602b56b60321f3ed476e"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "z-ai/glm-5.4",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/z-ai/glm-5.4/zai-pricing-2026-12-07",
+    "in_pico": 1400000,
+    "out_pico": 4400000,
+    "cached_in_pico": 260000,
+    "sha256": "4f29ab118ba08d358cd8f0742695ced692900fdd926ee1ad410cdcf9be5c2acc"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "z-ai/glm-5.3-flash",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/z-ai/glm-5.3-flash/zai-pricing-2026-12-07",
+    "in_pico": 150000,
+    "out_pico": 500000,
+    "cached_in_pico": 30000,
+    "sha256": "0dcc2c8ed339e99c178d7053fae92585bd7711dcc207c0f0f215122ab61e3d66"
+   },
+   "prompt_caching": "automatic",
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 128000,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "qwen/qwen4-max",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/qwen/qwen4-max/alibaba-pricing-2026-12-07",
+    "in_pico": 1500000,
+    "out_pico": 4500000,
+    "sha256": "86545e2304da948a975e2c359c279c48911afe666f8aef073df4a76ce6eb02ff"
+   },
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "qwen/qwen3.8-max-0902",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/qwen/qwen3.8-max-0902/alibaba-pricing-2026-12-07",
+    "in_pico": 2000000,
+    "out_pico": 6000000,
+    "sha256": "5d26cfec147a2881beead73cecea910c024ffcb0507204c19461bbbe60e6242a"
+   },
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "qwen/qwen3.8-flash",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/qwen/qwen3.8-flash/alibaba-pricing-2026-12-07",
+    "in_pico": 150000,
+    "out_pico": 470000,
+    "sha256": "43aeae48b57cfc9a1dac4cc3b1e1b3631d9320570acefb430a4201aa15044e63"
+   },
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "qwen/qwen4-35b-a3b",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/qwen/qwen4-35b-a3b/alibaba-pricing-2026-12-07",
+    "in_pico": 60000,
+    "out_pico": 360000,
+    "sha256": "6916ce90551cd31b7bcdefe842ee96d43b953e4baa359995b52e75a106fdbc85"
+   },
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "qwen/qwen3.8-27b",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/qwen/qwen3.8-27b/alibaba-pricing-2026-12-07",
+    "in_pico": 500000,
+    "out_pico": 3000000,
+    "sha256": "082553a7ad74a3f71528831516d527c0e628cde075d0196dd02656e7fce66cf2"
+   },
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "minimax/minimax-m4",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/minimax/minimax-m4/minimax-pricing-2026-12-07",
+    "in_pico": 800000,
+    "out_pico": 3100000,
+    "cached_in_pico": 50000,
+    "sha256": "1ab1d174bdfa61fddb1a9c8b2120637d84529f0fc61dafb34881cf4c6378b8ff"
+   },
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "minimax/minimax-m3.1-flash",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/minimax/minimax-m3.1-flash/minimax-pricing-2026-12-07",
+    "in_pico": 150000,
+    "out_pico": 600000,
+    "cached_in_pico": 15000,
+    "sha256": "e897088922fb7c570f1f321a503e195a8feb910d328cc1d722da243be5944712"
+   },
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "minimax/minimax-m3",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/minimax/minimax-m3/minimax-pricing-2026-12-07-lc",
+    "in_pico": 300000,
+    "out_pico": 1200000,
+    "cached_in_pico": 60000,
+    "long_context": {
+     "above_input_tokens": 512000,
+     "in_pico": 600000,
+     "out_pico": 2400000,
+     "cached_in_pico": 120000
+    },
+    "sha256": "210be4cd28f3fea64f7fe2a18c90bec3183782e86e4e119a4da8496b925a8bba"
+   },
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_input_tokens": 512000,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "tencent/hy4-flash",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/tencent/hy4-flash/tencent-pricing-2026-12-07",
+    "in_pico": 70000,
+    "out_pico": 281000,
+    "cached_in_pico": 3000,
+    "sha256": "a8962528bc287b6e90042afea925d41428421f5a2e553288f363872675930ea9"
+   },
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "meta/muse-wonder",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/meta/muse-wonder/meta-pricing-2026-12-07",
+    "in_pico": 4000000,
+    "out_pico": 20000000,
+    "cached_in_pico": 200000,
+    "sha256": "383bab6f0db80c918ea29051087aa01bc8136c52694e6e0334532e41c3bfb6b7"
+   },
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "meta/muse-spark-1.3",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/meta/muse-spark-1.3/meta-pricing-2026-12-07",
+    "in_pico": 1250000,
+    "out_pico": 4250000,
+    "cached_in_pico": 150000,
+    "sha256": "fd06b7f877b8cfdbef7b84ec89fcb1890e60c09ca72bff767c08743d6eb3abf2"
+   },
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "meta/muse-ember",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/meta/muse-ember/meta-pricing-2026-12-07-lc",
+    "in_pico": 100000,
+    "out_pico": 500000,
+    "cached_in_pico": 4000,
+    "long_context": {
+     "above_input_tokens": 200000,
+     "in_pico": 300000,
+     "out_pico": 1500000,
+     "cached_in_pico": 12000
+    },
+    "sha256": "e0d1de0584ec50bcd552840f2bc49c56ebf30231802162b18656a14254133e4a"
+   },
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 524288,
+   "max_input_tokens": 200000,
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "mistralai/mistral-small-2603",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/mistralai/mistral-small-2603/mistral-pricing-2026-12-07",
+    "in_pico": 150000,
+    "out_pico": 600000,
+    "sha256": "14c1a96e9e211eb6d07239a4680c8665f98e27633e138a446e82be8d194c53b7"
+   },
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "tools_allowance_tokens": 0
+  },
+  {
+   "id": "amazon/ergo-1.0",
+   "kind": "model",
+   "retail": {
+    "row_id": "retail/amazon/ergo-1.0/aws-ergo-pricing-global-2026-12-07",
+    "in_pico": 1000000,
+    "out_pico": 3000000,
+    "cached_in_pico": 30000,
+    "cache_write_pico": 1250000,
+    "sha256": "0bc88b86e873178abbb79f420cc44cee5af9620e412ab7b0f44020f4f38b7dbc"
+   },
+   "caps": [
+    "stream",
+    "tools"
+   ],
+   "max_output_tokens": 131072,
+   "tools_allowance_tokens": 0
+  }
+ ],
+ "routes": [
+  {
+   "route_id": "openrouter:openai/gpt-6-luna",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-6-luna",
+   "upstream_model": "openai/gpt-6-luna",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:openai/gpt-6.1-terra",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-6.1-terra",
+   "upstream_model": "openai/gpt-6.1-terra",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:openai/gpt-6.1-sol",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-6.1-sol",
+   "upstream_model": "openai/gpt-6.1-sol",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:openai/gpt-6.2-sol",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-6.2-sol",
+   "upstream_model": "openai/gpt-6.2-sol",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:openai/gpt-6.2-astra",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-6.2-astra",
+   "upstream_model": "openai/gpt-6.2-astra",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:openai/gpt-4o-mini",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-4o-mini",
+   "upstream_model": "openai/gpt-4o-mini",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:anthropic/claude-haiku-5.5",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-haiku-5.5",
+   "upstream_model": "anthropic/claude-haiku-5.5",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:anthropic/claude-sonnet-5.5",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-sonnet-5.5",
+   "upstream_model": "anthropic/claude-sonnet-5.5",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:anthropic/claude-opus-5.5",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-opus-5.5",
+   "upstream_model": "anthropic/claude-opus-5.5",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:anthropic/claude-fable-5.2",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-fable-5.2",
+   "upstream_model": "anthropic/claude-fable-5.2",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:google/gemini-3.5-flash-lite",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "google/gemini-3.5-flash-lite",
+   "upstream_model": "google/gemini-3.5-flash-lite",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:google/gemini-4-hydrogen",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "google/gemini-4-hydrogen",
+   "upstream_model": "google/gemini-4-hydrogen",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:deepseek/deepseek-v4.1-flash-1017",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "deepseek/deepseek-v4.1-flash-1017",
+   "upstream_model": "deepseek/deepseek-v4.1-flash-1017",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:z-ai/glm-5.3",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "z-ai/glm-5.3",
+   "upstream_model": "z-ai/glm-5.3",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:moonshotai/kimi-k3.1-pro",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "moonshotai/kimi-k3.1-pro",
+   "upstream_model": "moonshotai/kimi-k3.1-pro",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:x-ai/grok-4.7",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "x-ai/grok-4.7",
+   "upstream_model": "x-ai/grok-4.7",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:openai/gpt-5.6-sol",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-5.6-sol",
+   "upstream_model": "openai/gpt-5.6-sol",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:openai/gpt-5.6-terra",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-5.6-terra",
+   "upstream_model": "openai/gpt-5.6-terra",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:openai/gpt-5.6-luna",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-5.6-luna",
+   "upstream_model": "openai/gpt-5.6-luna",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:openai/gpt-5.5",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-5.5",
+   "upstream_model": "openai/gpt-5.5",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:openai/gpt-5.4",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-5.4",
+   "upstream_model": "openai/gpt-5.4",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:openai/gpt-5.4-mini",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-5.4-mini",
+   "upstream_model": "openai/gpt-5.4-mini",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:anthropic/claude-opus-5",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-opus-5",
+   "upstream_model": "anthropic/claude-opus-5",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:anthropic/claude-sonnet-5",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-sonnet-5",
+   "upstream_model": "anthropic/claude-sonnet-5",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:anthropic/claude-opus-4.8",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-opus-4.8",
+   "upstream_model": "anthropic/claude-opus-4.8",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:anthropic/claude-sonnet-4.6",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-sonnet-4.6",
+   "upstream_model": "anthropic/claude-sonnet-4.6",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:anthropic/claude-haiku-4.5",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-haiku-4.5",
+   "upstream_model": "anthropic/claude-haiku-4.5",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:google/gemini-4-neon",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "google/gemini-4-neon",
+   "upstream_model": "google/gemini-4-neon",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:google/gemini-4-carbon",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "google/gemini-4-carbon",
+   "upstream_model": "google/gemini-4-carbon",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:google/gemini-3.8-flash",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "google/gemini-3.8-flash",
+   "upstream_model": "google/gemini-3.8-flash",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:google/gemini-3.1-flash-lite",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "google/gemini-3.1-flash-lite",
+   "upstream_model": "google/gemini-3.1-flash-lite",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:google/gemini-3.1-pro-preview",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "google/gemini-3.1-pro-preview",
+   "upstream_model": "google/gemini-3.1-pro-preview",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:google/gemma-4-26b-a4b-it",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "google/gemma-4-26b-a4b-it",
+   "upstream_model": "google/gemma-4-26b-a4b-it",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:x-ai/grok-4.3",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "x-ai/grok-4.3",
+   "upstream_model": "x-ai/grok-4.3",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:deepseek/deepseek-v4-pro-0813",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "deepseek/deepseek-v4-pro-0813",
+   "upstream_model": "deepseek/deepseek-v4-pro-0813",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:moonshotai/kimi-k3",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "moonshotai/kimi-k3",
+   "upstream_model": "moonshotai/kimi-k3",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:z-ai/glm-5.4",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "z-ai/glm-5.4",
+   "upstream_model": "z-ai/glm-5.4",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:z-ai/glm-5.3-flash",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "z-ai/glm-5.3-flash",
+   "upstream_model": "z-ai/glm-5.3-flash",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:qwen/qwen4-max",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "qwen/qwen4-max",
+   "upstream_model": "qwen/qwen4-max",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:qwen/qwen3.8-max-0902",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "qwen/qwen3.8-max-0902",
+   "upstream_model": "qwen/qwen3.8-max-0902",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:qwen/qwen3.8-flash",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "qwen/qwen3.8-flash",
+   "upstream_model": "qwen/qwen3.8-flash",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:qwen/qwen4-35b-a3b",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "qwen/qwen4-35b-a3b",
+   "upstream_model": "qwen/qwen4-35b-a3b",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:qwen/qwen3.8-27b",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "qwen/qwen3.8-27b",
+   "upstream_model": "qwen/qwen3.8-27b",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:minimax/minimax-m4",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "minimax/minimax-m4",
+   "upstream_model": "minimax/minimax-m4",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:minimax/minimax-m3.1-flash",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "minimax/minimax-m3.1-flash",
+   "upstream_model": "minimax/minimax-m3.1-flash",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:minimax/minimax-m3",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "minimax/minimax-m3",
+   "upstream_model": "minimax/minimax-m3",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:tencent/hy4-flash",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "tencent/hy4-flash",
+   "upstream_model": "tencent/hy4-flash",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:meta/muse-wonder",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "meta/muse-wonder",
+   "upstream_model": "meta/muse-wonder",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:meta/muse-spark-1.3",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "meta/muse-spark-1.3",
+   "upstream_model": "meta/muse-spark-1.3",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:meta/muse-ember",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "meta/muse-ember",
+   "upstream_model": "meta/muse-ember",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:mistralai/mistral-small-2603",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "mistralai/mistral-small-2603",
+   "upstream_model": "mistralai/mistral-small-2603",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:amazon/ergo-1.0",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "amazon/ergo-1.0",
+   "upstream_model": "amazon/ergo-1.0",
+   "cost_source": "reported"
+  },
+  {
+   "route_id": "openrouter:zdr:openai/gpt-6-luna",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-6-luna",
+   "upstream_model": "openai/gpt-6-luna",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "azure"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:openai/gpt-6.1-terra",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-6.1-terra",
+   "upstream_model": "openai/gpt-6.1-terra",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "azure"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:openai/gpt-6.1-sol",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-6.1-sol",
+   "upstream_model": "openai/gpt-6.1-sol",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "azure"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:openai/gpt-6.2-sol",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-6.2-sol",
+   "upstream_model": "openai/gpt-6.2-sol",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "azure"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:openai/gpt-6.2-astra",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-6.2-astra",
+   "upstream_model": "openai/gpt-6.2-astra",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "azure"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:openai/gpt-4o-mini",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-4o-mini",
+   "upstream_model": "openai/gpt-4o-mini",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "azure"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:anthropic/claude-haiku-5.5",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-haiku-5.5",
+   "upstream_model": "anthropic/claude-haiku-5.5",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "amazon-bedrock",
+    "google-vertex"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:anthropic/claude-sonnet-5.5",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-sonnet-5.5",
+   "upstream_model": "anthropic/claude-sonnet-5.5",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "amazon-bedrock",
+    "google-vertex"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:anthropic/claude-opus-5.5",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-opus-5.5",
+   "upstream_model": "anthropic/claude-opus-5.5",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "amazon-bedrock",
+    "google-vertex"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:deepseek/deepseek-v4.1-flash-1017",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "deepseek/deepseek-v4.1-flash-1017",
+   "upstream_model": "deepseek/deepseek-v4.1-flash-1017",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "cloudflare",
+    "cohere",
+    "deepinfra",
+    "doubleword",
+    "pareto-inference",
+    "pearl-research",
+    "reka",
+    "relace",
+    "river",
+    "sail-research",
+    "tenstorrent"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:z-ai/glm-5.3",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "z-ai/glm-5.3",
+   "upstream_model": "z-ai/glm-5.3",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "akashml",
+    "cloudflare",
+    "cohere",
+    "coreweave",
+    "crusoe",
+    "decart",
+    "deepinfra",
+    "digitalocean",
+    "featherless",
+    "friendli",
+    "inceptron",
+    "inference-net",
+    "krea",
+    "modal",
+    "nebius",
+    "pearl-research",
+    "reka",
+    "relace",
+    "sail-research",
+    "sambanova",
+    "tenstorrent",
+    "wafer"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:moonshotai/kimi-k3.1-pro",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "moonshotai/kimi-k3.1-pro",
+   "upstream_model": "moonshotai/kimi-k3.1-pro",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "akashml",
+    "baseten",
+    "deepinfra",
+    "digitalocean",
+    "doubleword",
+    "makora",
+    "modal",
+    "morph",
+    "nebius",
+    "parasail",
+    "pareto-inference",
+    "particle-ai",
+    "primalabs",
+    "reka",
+    "relace",
+    "river",
+    "sail-research",
+    "together",
+    "wafer"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:x-ai/grok-4.7",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "x-ai/grok-4.7",
+   "upstream_model": "x-ai/grok-4.7",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "amazon-bedrock"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:openai/gpt-5.6-sol",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-5.6-sol",
+   "upstream_model": "openai/gpt-5.6-sol",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "azure"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:openai/gpt-5.6-terra",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-5.6-terra",
+   "upstream_model": "openai/gpt-5.6-terra",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "azure"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:openai/gpt-5.6-luna",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-5.6-luna",
+   "upstream_model": "openai/gpt-5.6-luna",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "azure"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:openai/gpt-5.5",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-5.5",
+   "upstream_model": "openai/gpt-5.5",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "azure"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:openai/gpt-5.4",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-5.4",
+   "upstream_model": "openai/gpt-5.4",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "azure"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:openai/gpt-5.4-mini",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "openai/gpt-5.4-mini",
+   "upstream_model": "openai/gpt-5.4-mini",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "azure"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:anthropic/claude-opus-5",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-opus-5",
+   "upstream_model": "anthropic/claude-opus-5",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "amazon-bedrock",
+    "google-vertex"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:anthropic/claude-sonnet-5",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-sonnet-5",
+   "upstream_model": "anthropic/claude-sonnet-5",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "amazon-bedrock",
+    "google-vertex"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:anthropic/claude-opus-4.8",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-opus-4.8",
+   "upstream_model": "anthropic/claude-opus-4.8",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "amazon-bedrock",
+    "google-vertex"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:anthropic/claude-sonnet-4.6",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-sonnet-4.6",
+   "upstream_model": "anthropic/claude-sonnet-4.6",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "amazon-bedrock",
+    "google-vertex"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:anthropic/claude-haiku-4.5",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-haiku-4.5",
+   "upstream_model": "anthropic/claude-haiku-4.5",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "amazon-bedrock",
+    "google-vertex"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:google/gemma-4-26b-a4b-it",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "google/gemma-4-26b-a4b-it",
+   "upstream_model": "google/gemma-4-26b-a4b-it",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "deepinfra"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:moonshotai/kimi-k3",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "moonshotai/kimi-k3",
+   "upstream_model": "moonshotai/kimi-k3",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "baseten",
+    "deepinfra",
+    "digitalocean",
+    "modal",
+    "nebius",
+    "relace",
+    "river",
+    "together"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:z-ai/glm-5.4",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "z-ai/glm-5.4",
+   "upstream_model": "z-ai/glm-5.4",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "baseten",
+    "crusoe",
+    "friendli",
+    "inferact-vllm",
+    "modal",
+    "nebius",
+    "primeintellect"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:z-ai/glm-5.3-flash",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "z-ai/glm-5.3-flash",
+   "upstream_model": "z-ai/glm-5.3-flash",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "baseten",
+    "cohere",
+    "coreweave",
+    "crusoe",
+    "deepinfra",
+    "digitalocean",
+    "friendli",
+    "inference-net",
+    "makora",
+    "mistral",
+    "modal",
+    "near-ai",
+    "nebius",
+    "pareto-inference",
+    "reka",
+    "relace",
+    "river"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:qwen/qwen4-35b-a3b",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "qwen/qwen4-35b-a3b",
+   "upstream_model": "qwen/qwen4-35b-a3b",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "akashml",
+    "featherless",
+    "io-net",
+    "makora",
+    "morph"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:qwen/qwen3.8-27b",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "qwen/qwen3.8-27b",
+   "upstream_model": "qwen/qwen3.8-27b",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "akashml",
+    "coreweave",
+    "deepinfra",
+    "ionstream",
+    "modal",
+    "near-ai",
+    "nebius",
+    "parasail",
+    "pearl-research",
+    "reka",
+    "river",
+    "tenstorrent",
+    "wafer"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:minimax/minimax-m3.1-flash",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "minimax/minimax-m3.1-flash",
+   "upstream_model": "minimax/minimax-m3.1-flash",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "digitalocean",
+    "fireworks",
+    "inferact-vllm",
+    "inference-net",
+    "nebius",
+    "parasail",
+    "sambanova",
+    "together"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:minimax/minimax-m3",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "minimax/minimax-m3",
+   "upstream_model": "minimax/minimax-m3",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "coreweave",
+    "deepinfra"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:tencent/hy4-flash",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "tencent/hy4-flash",
+   "upstream_model": "tencent/hy4-flash",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "deepinfra",
+    "fireworks",
+    "pearl-research"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:mistralai/mistral-small-2603",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "mistralai/mistral-small-2603",
+   "upstream_model": "mistralai/mistral-small-2603",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "mistral"
+   ]
+  },
+  {
+   "route_id": "openrouter:zdr:amazon/ergo-1.0",
+   "supplier_id": "openrouter",
+   "class": "aggregator",
+   "product_id": "amazon/ergo-1.0",
+   "upstream_model": "amazon/ergo-1.0",
+   "cost_source": "reported",
+   "zdr_endpoints": true,
+   "zdr_providers": [
+    "akashml",
+    "featherless",
+    "inference-net",
+    "morph",
+    "pareto-inference",
+    "primalabs",
+    "relace",
+    "wafer"
+   ]
+  },
+  {
+   "route_id": "saygm:openai/gpt-6-luna",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "openai/gpt-6-luna",
+   "upstream_model": "gpt-6-luna",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/openai/gpt-6-luna/floor-2026-11-30T1419Z",
+    "in_pico": 51500,
+    "out_pico": 257500,
+    "sha256": "b0a4c5617f7a039400fa837eab7cd2766a8aced91a0007d3aeba8ed340bf4523"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/openai/gpt-6-luna/route-ceiling-2026-12-04T1630Z",
+    "in_pico": 86520,
+    "out_pico": 432600,
+    "sha256": "0745d9a0bdcea4d258b7a811d5cf11c784a6f2b74c06ff08fd9e5d754a493ed0"
+   }
+  },
+  {
+   "route_id": "saygm:openai/gpt-6.1-terra",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "openai/gpt-6.1-terra",
+   "upstream_model": "gpt-6.1-terra",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/openai/gpt-6.1-terra/floor-2026-11-30T0104Z",
+    "in_pico": 515000,
+    "out_pico": 2575000,
+    "sha256": "0eadbdcf5bee7f73f4217a75d47ee7fd542ebb6444bb9dce4af1aae39046fe50"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/openai/gpt-6.1-terra/route-ceiling-2026-12-04T1630Z",
+    "in_pico": 875500,
+    "out_pico": 4377500,
+    "sha256": "eb1fded6f6c5b0ded02ffdf936e2813572f22625ba64e6dfa408412f007d7d82"
+   }
+  },
+  {
+   "route_id": "saygm:openai/gpt-6.1-sol",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "openai/gpt-6.1-sol",
+   "upstream_model": "gpt-6.1-sol",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/openai/gpt-6.1-sol/floor-2026-11-30T0104Z",
+    "in_pico": 1030000,
+    "out_pico": 5150000,
+    "sha256": "b5bb446d6814ce8677966de8e2fc647651f0e048a2965683c6993afb771bc7e7"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/openai/gpt-6.1-sol/route-ceiling-2026-12-04T1630Z",
+    "in_pico": 1751000,
+    "out_pico": 8755000,
+    "sha256": "4402fbddabfe4b5c875e6e811b473ff4858104665079ac3717eb7e66b09aa879"
+   }
+  },
+  {
+   "route_id": "saygm:openai/gpt-6.2-sol",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "openai/gpt-6.2-sol",
+   "upstream_model": "gpt-6.2-sol",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/openai/gpt-6.2-sol/floor-2026-11-30T1419Z",
+    "in_pico": 937000,
+    "out_pico": 4690000,
+    "sha256": "9b5e1f33956eca46b1112139a53f95828ab3c1f9016f84bbe583ee411b31575d"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/openai/gpt-6.2-sol/route-ceiling-2026-12-04T1630Z",
+    "in_pico": 1751000,
+    "out_pico": 8755000,
+    "sha256": "672c874610285f1db8afbb22a4e21affac74da37f6b119b8033dea797d316988"
+   }
+  },
+  {
+   "route_id": "saygm:openai/gpt-6.2-astra",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "openai/gpt-6.2-astra",
+   "upstream_model": "gpt-6.2-astra",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/openai/gpt-6.2-astra/floor-2026-11-30T1419Z",
+    "in_pico": 3420000,
+    "out_pico": 17100000,
+    "sha256": "b3f6e1c1f4d9cf7c54204f8a8eae054d6e526bc34dd2480570e8b06fb776dbc5"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/openai/gpt-6.2-astra/route-ceiling-2026-12-04T1630Z",
+    "in_pico": 7004000,
+    "out_pico": 35020000,
+    "sha256": "9dee0067554b0e71031d7313795e9fcceb79f17b052c2f8eb8c1120105e41f9d"
+   }
+  },
+  {
+   "route_id": "saygm:anthropic/claude-haiku-5.5",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "anthropic/claude-haiku-5.5",
+   "upstream_model": "claude-haiku-5-5",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/anthropic/claude-haiku-5.5/floor-2026-11-30T1419Z",
+    "in_pico": 51500,
+    "out_pico": 257500,
+    "sha256": "9a289c19038cc6b24ab226da9e5b1e05ef148c9b0ae95b40b5520a565d6c3162"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/anthropic/claude-haiku-5.5/route-ceiling-2026-12-04T1630Z",
+    "in_pico": 51500,
+    "out_pico": 257500,
+    "sha256": "32527336aff264a1181b3f1736653ca51ffd1e6de0f4636cdd7d9e0999fc1901"
+   }
+  },
+  {
+   "route_id": "saygm:anthropic/claude-sonnet-5.5",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "anthropic/claude-sonnet-5.5",
+   "upstream_model": "claude-sonnet-5-5",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/anthropic/claude-sonnet-5.5/floor-2026-11-30T1419Z",
+    "in_pico": 1030000,
+    "out_pico": 5150000,
+    "sha256": "340f01dbf005ced243ce2d1ff6a8f70dc1d8c689b8d63de5e0f8110ebcf14a49"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/anthropic/claude-sonnet-5.5/route-ceiling-2026-12-04T1630Z",
+    "in_pico": 1751000,
+    "out_pico": 8755000,
+    "sha256": "185213add0f7add9a4f7f59b58635a8da51828cafda7aa1be99866b5e032a775"
+   }
+  },
+  {
+   "route_id": "saygm:anthropic/claude-opus-5.5",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "anthropic/claude-opus-5.5",
+   "upstream_model": "claude-opus-5-5",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/anthropic/claude-opus-5.5/floor-2026-11-30T1419Z",
+    "in_pico": 2060000,
+    "out_pico": 10300000,
+    "sha256": "f84ac0952e3dd0c17a93ba2083657784d3cba420cebd4a5ba87e6c409b253e98"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/anthropic/claude-opus-5.5/route-ceiling-2026-12-04T1630Z",
+    "in_pico": 3502000,
+    "out_pico": 17510000,
+    "sha256": "f1ff22bd78433a7f881e69644ccef1faab03d0723ab89a1ab82ff4e678695a82"
+   }
+  },
+  {
+   "route_id": "saygm:deepseek/deepseek-v4.1-flash-1017",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "deepseek/deepseek-v4.1-flash-1017",
+   "upstream_model": "deepseek-v4.1-flash-1017",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/deepseek/deepseek-v4.1-flash-1017/floor-2026-11-30T1419Z",
+    "in_pico": 136000,
+    "out_pico": 544000,
+    "sha256": "cb6cb0f430d74ed8199cdac63d915b7c6e091417411918e5066799182f1363ba"
+   }
+  },
+  {
+   "route_id": "saygm:moonshotai/kimi-k3.1-pro",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "moonshotai/kimi-k3.1-pro",
+   "upstream_model": "kimi-k3.1-pro",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/moonshotai/kimi-k3.1-pro/floor-2026-11-30T1419Z",
+    "in_pico": 1236000,
+    "out_pico": 6180000,
+    "sha256": "25679868729e6739cf05c658f4a595841141fb7d0ada1a7a0a0e8410a1840cbb"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/moonshotai/kimi-k3.1-pro/route-ceiling-2026-12-04T1630Z",
+    "in_pico": 1854000,
+    "out_pico": 9270000,
+    "sha256": "55ab215534a908ba2cb5e2b58b4bfc40df46963bebc7d12690e55d037a960b7e"
+   }
+  },
+  {
+   "route_id": "saygm:openai/gpt-5.6-sol",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "openai/gpt-5.6-sol",
+   "upstream_model": "gpt-5.6-sol",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/openai/gpt-5.6-sol/floor-2026-12-07T1848Z",
+    "in_pico": 2060000,
+    "out_pico": 10300000,
+    "sha256": "43fc19d8691f223c1ea68003d0b25e0e4ac22650bbfcc79186947995b28a4731"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/openai/gpt-5.6-sol/route-ceiling-2026-12-07T1848Z",
+    "in_pico": 3996400,
+    "out_pico": 19982000,
+    "sha256": "b523b5d064e9ba40886fc16497fe281d27f0672a15ba4337e1958738770f772b"
+   }
+  },
+  {
+   "route_id": "saygm:openai/gpt-5.6-terra",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "openai/gpt-5.6-terra",
+   "upstream_model": "gpt-5.6-terra",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/openai/gpt-5.6-terra/floor-2026-12-07T1848Z",
+    "in_pico": 1030000,
+    "out_pico": 6180000,
+    "sha256": "2f4f72f22e261c62359d045ba5dcff8eff477cd4818c4b8fba3ec1685e2e576e"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/openai/gpt-5.6-terra/route-ceiling-2026-12-07T1848Z",
+    "in_pico": 1998200,
+    "out_pico": 11989200,
+    "sha256": "9b78de0cd568c642fde19bfdd86bf3a3e7ab22041bd683bb68e8540d38c5cae2"
+   }
+  },
+  {
+   "route_id": "saygm:openai/gpt-5.6-luna",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "openai/gpt-5.6-luna",
+   "upstream_model": "gpt-5.6-luna",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/openai/gpt-5.6-luna/floor-2026-12-07T1848Z",
+    "in_pico": 103000,
+    "out_pico": 618000,
+    "sha256": "d81d38e04e6748e23d6f99b35231313f13a2266397e3be1c966af2bef10d034a"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/openai/gpt-5.6-luna/route-ceiling-2026-12-07T1848Z",
+    "in_pico": 199820,
+    "out_pico": 1198920,
+    "sha256": "b8cc8739f86db861ff6d81fd0b2d3aa9edf3e1e050b8b3c03ae16b4da8b8fba7"
+   }
+  },
+  {
+   "route_id": "saygm:openai/gpt-5.5",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "openai/gpt-5.5",
+   "upstream_model": "gpt-5.5",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/openai/gpt-5.5/floor-2026-12-07T1848Z",
+    "in_pico": 2575000,
+    "out_pico": 15450000,
+    "sha256": "4b241abd5a1b01a82dabc0faab6ae83225ceaed11f2824cc815350cef223d668"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/openai/gpt-5.5/route-ceiling-2026-12-07T1848Z",
+    "in_pico": 4995500,
+    "out_pico": 29973000,
+    "sha256": "0046c8dd5f65e4adb3928052241322ff2939316cba71ab08debd8d486bbca0f4"
+   }
+  },
+  {
+   "route_id": "saygm:openai/gpt-5.4",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "openai/gpt-5.4",
+   "upstream_model": "gpt-5.4",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/openai/gpt-5.4/floor-2026-12-07T1848Z",
+    "in_pico": 1287500,
+    "out_pico": 7725000,
+    "sha256": "40b0f8f43284abe6cdc8a4dbc0f57fdf2c32b3e010fde61f5c79428803382e73"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/openai/gpt-5.4/route-ceiling-2026-12-07T1848Z",
+    "in_pico": 2497750,
+    "out_pico": 14986500,
+    "sha256": "bd4a9acd05132283398279de56de474fa1923a0edae6121dc5d5712b0ece4dab"
+   }
+  },
+  {
+   "route_id": "saygm:openai/gpt-5.4-mini",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "openai/gpt-5.4-mini",
+   "upstream_model": "gpt-5.4-mini",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/openai/gpt-5.4-mini/floor-2026-12-07T1848Z",
+    "in_pico": 386250,
+    "out_pico": 2317500,
+    "sha256": "431fc7f3c4b8df35cf74eed40c4935cc2be12d0682d3a9b4c39c912514db0c6a"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/openai/gpt-5.4-mini/route-ceiling-2026-12-07T1848Z",
+    "in_pico": 749325,
+    "out_pico": 4495950,
+    "sha256": "e9aeb9e2cd3806614f43d20c04cb184261c2cafa2327b0afd72c64dc42143fe9"
+   }
+  },
+  {
+   "route_id": "saygm:anthropic/claude-opus-5",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "anthropic/claude-opus-5",
+   "upstream_model": "claude-opus-5",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/anthropic/claude-opus-5/floor-2026-12-07T1848Z",
+    "in_pico": 2575000,
+    "out_pico": 12875000,
+    "sha256": "ba789c678667ca4560d6efc96e64adcd48e9caa3af082b0d0e3ff1d563ff8b06"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/anthropic/claude-opus-5/route-ceiling-2026-12-07T1848Z",
+    "in_pico": 4377500,
+    "out_pico": 21887500,
+    "sha256": "aeac25c0ff1a7571bb1ea5ddba68df8ff321e3dca3eedb1c6326d0506ef57d5e"
+   }
+  },
+  {
+   "route_id": "saygm:anthropic/claude-sonnet-5",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "anthropic/claude-sonnet-5",
+   "upstream_model": "claude-sonnet-5",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/anthropic/claude-sonnet-5/floor-2026-12-07T1848Z",
+    "in_pico": 1030000,
+    "out_pico": 5150000,
+    "sha256": "ecbdafd9edfaceca5574f1bd50b17498786eccc422146b0c2972a4f32e79fc6a"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/anthropic/claude-sonnet-5/route-ceiling-2026-12-07T1848Z",
+    "in_pico": 1545000,
+    "out_pico": 7725000,
+    "sha256": "72a1140c115e8a5446550104d8cd9cf4fb9683e68558749fa6fa6cb6f7189e7d"
+   }
+  },
+  {
+   "route_id": "saygm:anthropic/claude-opus-4.8",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "anthropic/claude-opus-4.8",
+   "upstream_model": "claude-opus-4-8",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/anthropic/claude-opus-4.8/floor-2026-12-07T1848Z",
+    "in_pico": 2575000,
+    "out_pico": 12875000,
+    "sha256": "ac8f988d7cfa2ea960252e0b7e45bd41c382b634a29ed497885747eb611cbadf"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/anthropic/claude-opus-4.8/route-ceiling-2026-12-07T1848Z",
+    "in_pico": 4377500,
+    "out_pico": 21887500,
+    "sha256": "c855cad0d43f75633cc99cff8819938c28f53208c97a8ec42b6d93e4c2cded47"
+   }
+  },
+  {
+   "route_id": "saygm:anthropic/claude-sonnet-4.6",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "anthropic/claude-sonnet-4.6",
+   "upstream_model": "claude-sonnet-4-6",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/anthropic/claude-sonnet-4.6/floor-2026-12-07T1848Z",
+    "in_pico": 1545000,
+    "out_pico": 7725000,
+    "sha256": "578d38f6bc8ec3302aa70732b29ef8081f0464db319e15f69328474453a9fecf"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/anthropic/claude-sonnet-4.6/route-ceiling-2026-12-07T1848Z",
+    "in_pico": 2317500,
+    "out_pico": 11587500,
+    "sha256": "4794e0db3d4d204a3a8bcab6c3a286e3f32becbe8dd57d09bb7e993963222fbc"
+   }
+  },
+  {
+   "route_id": "saygm:anthropic/claude-haiku-4.5",
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "product_id": "anthropic/claude-haiku-4.5",
+   "upstream_model": "claude-haiku-4-5",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/saygm/anthropic/claude-haiku-4.5/floor-2026-12-07T1848Z",
+    "in_pico": 515000,
+    "out_pico": 2575000,
+    "sha256": "67d0650050ae2b3d366159ed5f00d4d511cdd9d7c3bb1b1b2ae2fe954976a25f"
+   },
+   "shown_price": {
+    "row_id": "shown/saygm/anthropic/claude-haiku-4.5/route-ceiling-2026-12-07T1848Z",
+    "in_pico": 772500,
+    "out_pico": 3862500,
+    "sha256": "23b1c2326f5108bdebbcd1e1284b47bc52a0e6c73e47978f3bb7a797c6098c0f"
+   }
+  },
+  {
+   "route_id": "cheaperinference:openai/gpt-6-luna",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "openai/gpt-6-luna",
+   "upstream_model": "gpt-6-luna",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/openai/gpt-6-luna/zdr-markets-2026-11-30T0104Z",
+    "in_pico": 90000,
+    "out_pico": 450000,
+    "sha256": "01edc8ec17db72af5e510212dfde2adba4b7d2b1354caaffbd80bcde7ae48f11"
+   }
+  },
+  {
+   "route_id": "cheaperinference:openai/gpt-6.1-terra",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "openai/gpt-6.1-terra",
+   "upstream_model": "gpt-6.1-terra",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/openai/gpt-6.1-terra/zdr-markets-2026-11-30T0104Z",
+    "in_pico": 750000,
+    "out_pico": 3750000,
+    "sha256": "e347e22aa3afa0f4b0c82835f8894a49e1a7ae15f5ccd012f11569daa4e242d9"
+   }
+  },
+  {
+   "route_id": "cheaperinference:openai/gpt-6.1-sol",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "openai/gpt-6.1-sol",
+   "upstream_model": "gpt-6.1-sol",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/openai/gpt-6.1-sol/zdr-markets-2026-11-30T0104Z",
+    "in_pico": 1500000,
+    "out_pico": 7500000,
+    "sha256": "57ce41a69aa06c20c72f8c4acd65a2e19f308b50bd4fec33c99a394958c553e4"
+   }
+  },
+  {
+   "route_id": "cheaperinference:openai/gpt-6.2-sol",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "openai/gpt-6.2-sol",
+   "upstream_model": "gpt-6.2-sol",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/openai/gpt-6.2-sol/zdr-markets-2026-11-30T0104Z",
+    "in_pico": 1500000,
+    "out_pico": 7500000,
+    "sha256": "a1be99b4c298810395e32774c3411fb45186a1b7ad557f57c23c5bf810d7eb4b"
+   }
+  },
+  {
+   "route_id": "cheaperinference:openai/gpt-6.2-astra",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "openai/gpt-6.2-astra",
+   "upstream_model": "gpt-6.2-astra",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/openai/gpt-6.2-astra/zdr-markets-2026-11-30T0104Z",
+    "in_pico": 6160000,
+    "out_pico": 30800000,
+    "sha256": "c7fa106239331f592196791090413dd09814207db1701ac2adcd98411082f7bc"
+   }
+  },
+  {
+   "route_id": "cheaperinference:openai/gpt-4o-mini",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "openai/gpt-4o-mini",
+   "upstream_model": "gpt-4o-mini",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/openai/gpt-4o-mini/zdr-markets-2026-11-30T0104Z",
+    "in_pico": 135000,
+    "out_pico": 540000,
+    "sha256": "9e0087df4269809cddff9ad43398f1edacbdebe9bc455b0a57e221194049d1a6"
+   }
+  },
+  {
+   "route_id": "cheaperinference:anthropic/claude-haiku-5.5",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "anthropic/claude-haiku-5.5",
+   "upstream_model": "claude-haiku-5.5",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/anthropic/claude-haiku-5.5/zdr-markets-2026-11-30T0104Z",
+    "in_pico": 75000,
+    "out_pico": 375000,
+    "sha256": "dc306aef2c81e1d060ebb9405388d229a33bfd7b3c10d94fa4c7a35e1aac6610"
+   }
+  },
+  {
+   "route_id": "cheaperinference:anthropic/claude-sonnet-5.5",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "anthropic/claude-sonnet-5.5",
+   "upstream_model": "claude-sonnet-5.5",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/anthropic/claude-sonnet-5.5/zdr-markets-2026-11-30T0104Z",
+    "in_pico": 1500000,
+    "out_pico": 7500000,
+    "sha256": "bd92bc280da962a926ba790a26f679457894452580daf5320bcfe33f147f89fb"
+   }
+  },
+  {
+   "route_id": "cheaperinference:anthropic/claude-opus-5.5",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "anthropic/claude-opus-5.5",
+   "upstream_model": "claude-opus-5.5",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/anthropic/claude-opus-5.5/zdr-markets-2026-11-30T0104Z",
+    "in_pico": 3000000,
+    "out_pico": 15000000,
+    "sha256": "0dc224b61ea4d2b81825f37b1beff4c50b02b64e08b6c8e050c2392dd3542b17"
+   }
+  },
+  {
+   "route_id": "cheaperinference:google/gemini-3.5-flash-lite",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "google/gemini-3.5-flash-lite",
+   "upstream_model": "gemini-3.5-flash-lite",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/google/gemini-3.5-flash-lite/zdr-markets-2026-11-30T0104Z",
+    "in_pico": 270000,
+    "out_pico": 2250000,
+    "sha256": "c2007e3ed5815de8378c197044908e45a08d378f3574571b172b3adfb037bcfb"
+   }
+  },
+  {
+   "route_id": "cheaperinference:google/gemini-4-hydrogen",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "google/gemini-4-hydrogen",
+   "upstream_model": "gemini-4-hydrogen",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/google/gemini-4-hydrogen/zdr-markets-2026-11-30T0104Z",
+    "in_pico": 1275000,
+    "out_pico": 6375000,
+    "sha256": "760224db18d586fc0194ae32181a7b06fbd6042d79f769166c56ea472a21f55a"
+   }
+  },
+  {
+   "route_id": "cheaperinference:openai/gpt-5.6-sol",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "openai/gpt-5.6-sol",
+   "upstream_model": "gpt-5.6-sol",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/openai/gpt-5.6-sol/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 3600000,
+    "out_pico": 18000000,
+    "sha256": "499f91e519538de20f55b7dd9dd4ff513c4beb648feee54e4643aa15139b9c7b"
+   }
+  },
+  {
+   "route_id": "cheaperinference:openai/gpt-5.6-terra",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "openai/gpt-5.6-terra",
+   "upstream_model": "gpt-5.6-terra",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/openai/gpt-5.6-terra/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 1500000,
+    "out_pico": 9000000,
+    "sha256": "f6723da6a7c5d5c75c9343a74603dca0711787c427d8b1c901d6394f59637b77"
+   }
+  },
+  {
+   "route_id": "cheaperinference:openai/gpt-5.6-luna",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "openai/gpt-5.6-luna",
+   "upstream_model": "gpt-5.6-luna",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/openai/gpt-5.6-luna/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 150000,
+    "out_pico": 900000,
+    "sha256": "c8e34107c44c84fc20698b5e7182b69394394bc078647f26e919bed060d74a17"
+   }
+  },
+  {
+   "route_id": "cheaperinference:openai/gpt-5.5",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "openai/gpt-5.5",
+   "upstream_model": "gpt-5.5",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/openai/gpt-5.5/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 4500000,
+    "out_pico": 27000000,
+    "sha256": "3903274fd763597e46297e67fe1950ebf1b4fdfd8b32935724a3dccb843325c7"
+   }
+  },
+  {
+   "route_id": "cheaperinference:openai/gpt-5.4",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "openai/gpt-5.4",
+   "upstream_model": "gpt-5.4",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/openai/gpt-5.4/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 2250000,
+    "out_pico": 13500000,
+    "sha256": "84413fd4b63e0c1b5b3643d4bb53e4711adb34f920a8e7619caadfb5a85230f5"
+   }
+  },
+  {
+   "route_id": "cheaperinference:openai/gpt-5.4-mini",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "openai/gpt-5.4-mini",
+   "upstream_model": "gpt-5.4-mini",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/openai/gpt-5.4-mini/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 675000,
+    "out_pico": 4050000,
+    "sha256": "56ec440a05694edd9792d45698c70e4a848974e1740a548a7b563b6c3015b67c"
+   }
+  },
+  {
+   "route_id": "cheaperinference:anthropic/claude-opus-5",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "anthropic/claude-opus-5",
+   "upstream_model": "claude-opus-5",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/anthropic/claude-opus-5/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 4500000,
+    "out_pico": 22500000,
+    "sha256": "640d1a919e1176f7eca25c3558f1a8e567cd81ed71d82063983cc32d92636683"
+   }
+  },
+  {
+   "route_id": "cheaperinference:anthropic/claude-sonnet-5",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "anthropic/claude-sonnet-5",
+   "upstream_model": "claude-sonnet-5",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/anthropic/claude-sonnet-5/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 1500000,
+    "out_pico": 7500000,
+    "sha256": "cb4b930eb01c561a196c322d0628cd978a8c07c4f776a9054732973b99e54097"
+   }
+  },
+  {
+   "route_id": "cheaperinference:anthropic/claude-opus-4.8",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "anthropic/claude-opus-4.8",
+   "upstream_model": "claude-opus-4.8",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/anthropic/claude-opus-4.8/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 3795194,
+    "out_pico": 18975967,
+    "sha256": "3052ba49529cf24c5bdd8c7ea7d90b8beaf7865619a4ab60f45b9d573ee6f603"
+   }
+  },
+  {
+   "route_id": "cheaperinference:anthropic/claude-sonnet-4.6",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "anthropic/claude-sonnet-4.6",
+   "upstream_model": "claude-sonnet-4.6",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/anthropic/claude-sonnet-4.6/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 2250000,
+    "out_pico": 11250000,
+    "sha256": "31fec678c7dadad2a7cbf7ec22769253ee8c5e2baa5e2cb979d5e490cb12b92c"
+   }
+  },
+  {
+   "route_id": "cheaperinference:anthropic/claude-haiku-4.5",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "anthropic/claude-haiku-4.5",
+   "upstream_model": "claude-haiku-4.5",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/anthropic/claude-haiku-4.5/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 770000,
+    "out_pico": 3850000,
+    "sha256": "2d0000676f67e5b32b2aee7b2d6fbfeb4ed56bbbd801c3f3344ec9e6042265d8"
+   }
+  },
+  {
+   "route_id": "cheaperinference:google/gemini-4-carbon",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "google/gemini-4-carbon",
+   "upstream_model": "gemini-4-carbon",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/google/gemini-4-carbon/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 3000000,
+    "out_pico": 15000000,
+    "sha256": "b6ba04b18b88610afd7f34a0307677efffb36ec11a032e538abf5dd498dbdc0c"
+   }
+  },
+  {
+   "route_id": "cheaperinference:google/gemini-3.8-flash",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "google/gemini-3.8-flash",
+   "upstream_model": "gemini-3.8-flash",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/google/gemini-3.8-flash/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 337500,
+    "out_pico": 1687500,
+    "sha256": "a6cfe300e62347166fd46ad416bb3d788ba258c38d2845fc576963856042285f"
+   }
+  },
+  {
+   "route_id": "cheaperinference:google/gemini-3.1-flash-lite",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "google/gemini-3.1-flash-lite",
+   "upstream_model": "gemini-3.1-flash-lite",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/google/gemini-3.1-flash-lite/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 212500,
+    "out_pico": 1275000,
+    "sha256": "892a89a929b2f2e3cb72e42b199ba3b06a9b13795c8cdb748ce3bf6cacfbdfce"
+   }
+  },
+  {
+   "route_id": "cheaperinference:google/gemini-3.1-pro-preview",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "google/gemini-3.1-pro-preview",
+   "upstream_model": "gemini-3.1-pro-preview",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/google/gemini-3.1-pro-preview/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 1800000,
+    "out_pico": 10800000,
+    "sha256": "2e0ea9bfac7c53d685efa0a418a1a3ff95de20c4299c17f07f411249dd2e99af"
+   }
+  },
+  {
+   "route_id": "cheaperinference:google/gemma-4-26b-a4b-it",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "google/gemma-4-26b-a4b-it",
+   "upstream_model": "gemma-4-26b-a4b-it",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/google/gemma-4-26b-a4b-it/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 127500,
+    "out_pico": 510000,
+    "sha256": "2d411d890f28851cd84e0b0d789f263c802fe36c3ef23d630e063f723dab35fc"
+   }
+  },
+  {
+   "route_id": "cheaperinference:deepseek/deepseek-v4-pro-0813",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "deepseek/deepseek-v4-pro-0813",
+   "upstream_model": "deepseek-v4-pro-0813",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/deepseek/deepseek-v4-pro-0813/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 462000,
+    "out_pico": 1386000,
+    "sha256": "8fa93d9989f3a27e9e664d0c73347c69d9388d5c2fc1cab92924514ca9761b29"
+   }
+  },
+  {
+   "route_id": "cheaperinference:moonshotai/kimi-k3",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "moonshotai/kimi-k3",
+   "upstream_model": "kimi-k3",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/moonshotai/kimi-k3/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 2550000,
+    "out_pico": 12750000,
+    "sha256": "68a6eb356f648807b755baf60d268f9b87e20f2e013374a307787f2009cc1fc6"
+   }
+  },
+  {
+   "route_id": "cheaperinference:qwen/qwen4-max",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "qwen/qwen4-max",
+   "upstream_model": "qwen4-max",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/qwen/qwen4-max/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 1125000,
+    "out_pico": 3375000,
+    "sha256": "5bd55a52d23728fe21b80717bdf0e70bd209c5b91cd2b2635e68b07fc779700e"
+   }
+  },
+  {
+   "route_id": "cheaperinference:qwen/qwen3.8-max-0902",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "qwen/qwen3.8-max-0902",
+   "upstream_model": "qwen3.8-max-0902",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/qwen/qwen3.8-max-0902/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 1700000,
+    "out_pico": 5100000,
+    "sha256": "f079e2839da5c2a240be0db3cad91d8abf8695220d1f5517ff5f48eec394ee4d"
+   }
+  },
+  {
+   "route_id": "cheaperinference:qwen/qwen3.8-flash",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "qwen/qwen3.8-flash",
+   "upstream_model": "qwen3.8-flash",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/qwen/qwen3.8-flash/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 127500,
+    "out_pico": 399500,
+    "sha256": "042ebff73539b785f08185be9ae72aac59d134f1b4449ac849224b9aa1872055"
+   }
+  },
+  {
+   "route_id": "cheaperinference:qwen/qwen4-35b-a3b",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "qwen/qwen4-35b-a3b",
+   "upstream_model": "qwen4-35b-a3b",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/qwen/qwen4-35b-a3b/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 50077,
+    "out_pico": 300461,
+    "sha256": "9c6a92aa7c75fa86f3d2f56553e012273c3b726d1431e9e4b8ece7c8220e0429"
+   }
+  },
+  {
+   "route_id": "cheaperinference:qwen/qwen3.8-27b",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "qwen/qwen3.8-27b",
+   "upstream_model": "qwen3.8-27b",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/qwen/qwen3.8-27b/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 375000,
+    "out_pico": 2250000,
+    "sha256": "51fdfa2fdc0a1fce29985fcbb21bb8d7fa27cace0f9cd15e09c5a7603cd5e9f9"
+   }
+  },
+  {
+   "route_id": "cheaperinference:minimax/minimax-m3.1-flash",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "minimax/minimax-m3.1-flash",
+   "upstream_model": "minimax-m3.1-flash",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/minimax/minimax-m3.1-flash/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 135000,
+    "out_pico": 540000,
+    "sha256": "edce49aa16d2365e7c61443acc66fd6c475b04f01477ed392c39b0002053811b"
+   }
+  },
+  {
+   "route_id": "cheaperinference:meta/muse-wonder",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "meta/muse-wonder",
+   "upstream_model": "muse-wonder-1.0",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/meta/muse-wonder/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 3600000,
+    "out_pico": 18000000,
+    "sha256": "588fdd1c70c2590a7d35f5ea440bb161978660eb0cc7938551e083b6b88588d3"
+   }
+  },
+  {
+   "route_id": "cheaperinference:meta/muse-spark-1.3",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "meta/muse-spark-1.3",
+   "upstream_model": "muse-spark-1.3",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/meta/muse-spark-1.3/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 1125000,
+    "out_pico": 3825000,
+    "sha256": "fdd4902c68da1ab1a9f93ba7b9c4bb8d6d7d837c1ff556c152a03ae6cf4a18b9"
+   }
+  },
+  {
+   "route_id": "cheaperinference:meta/muse-ember",
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "product_id": "meta/muse-ember",
+   "upstream_model": "muse-ember",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/cheaperinference/meta/muse-ember/zdr-markets-2026-12-07T1848Z",
+    "in_pico": 85000,
+    "out_pico": 425000,
+    "sha256": "967e517689153b1c859bb38ae66b86308cf1236123cadeb428bfa6a8debcd998"
+   }
+  },
+  {
+   "route_id": "engy:deepseek/deepseek-v4.1-flash-1017",
+   "supplier_id": "engy",
+   "class": "marketplace",
+   "product_id": "deepseek/deepseek-v4.1-flash-1017",
+   "upstream_model": "deepseek-v4.1-flash-1017",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/engy/deepseek/deepseek-v4.1-flash-1017/models-2026-11-30T1422Z",
+    "in_pico": 60000,
+    "out_pico": 240000,
+    "sha256": "95e0950ac9e27966f4fc09e0b7424a0000c85d09603a92ccc5fb2a8ccd16d43d"
+   }
+  },
+  {
+   "route_id": "engy:z-ai/glm-5.3",
+   "supplier_id": "engy",
+   "class": "marketplace",
+   "product_id": "z-ai/glm-5.3",
+   "upstream_model": "glm-5.3",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/engy/z-ai/glm-5.3/models-2026-11-30T1422Z",
+    "in_pico": 980000,
+    "out_pico": 3080000,
+    "sha256": "35895b3caa9c2ff12b7b6c6364385a3280f3ffacd67137c5b5a8ffb17a3abd86"
+   }
+  },
+  {
+   "route_id": "engy:moonshotai/kimi-k3.1-pro",
+   "supplier_id": "engy",
+   "class": "marketplace",
+   "product_id": "moonshotai/kimi-k3.1-pro",
+   "upstream_model": "kimi-k3.1-pro",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/engy/moonshotai/kimi-k3.1-pro/models-2026-11-30T1422Z",
+    "in_pico": 240000,
+    "out_pico": 6000000,
+    "sha256": "1e53bbcf2579035b5686eeb46a36aa6fa85ad21460081a16df089ec6e625ef53"
+   }
+  },
+  {
+   "route_id": "engy:z-ai/glm-5.3-flash",
+   "supplier_id": "engy",
+   "class": "marketplace",
+   "product_id": "z-ai/glm-5.3-flash",
+   "upstream_model": "glm-5.3-flash",
+   "cost_source": "reported",
+   "price": {
+    "row_id": "est/engy/z-ai/glm-5.3-flash/models-2026-12-07T1848Z",
+    "in_pico": 135000,
+    "out_pico": 450000,
+    "sha256": "86b1a516d3b18840ca9c1ae63ea1aac86208af1f0637f13e94c94c529016bc8f"
+   }
+  },
+  {
+   "route_id": "chutes:qwen/qwen3.8-27b",
+   "supplier_id": "chutes",
+   "class": "marketplace",
+   "product_id": "qwen/qwen3.8-27b",
+   "upstream_model": "Qwen/Qwen3.8-27B-TEE",
+   "cost_source": "priced",
+   "price": {
+    "row_id": "est/chutes/qwen/qwen3.8-27b/models-2026-12-09",
+    "in_pico": 34000,
+    "out_pico": 1250000,
+    "sha256": "7122cb998017f207a2836fbae113fdbcee5c0923a64dd0e5d7937a52b60d601a"
+   }
+  },
+  {
+   "route_id": "venice:google/gemma-4-26b-a4b-it",
+   "supplier_id": "venice",
+   "class": "aggregator",
+   "product_id": "google/gemma-4-26b-a4b-it",
+   "upstream_model": "google-gemma-4-26b-a4b-it",
+   "cost_source": "priced",
+   "price": {
+    "row_id": "est/venice/google/gemma-4-26b-a4b-it/models-2026-12-09",
+    "in_pico": 130000,
+    "out_pico": 400000,
+    "sha256": "0314f6e04595968599296c2b60fb5976c6e94cbcbaecb0f385d5643789fa9c25"
+   },
+   "zdr_endpoints": true
+  },
+  {
+   "route_id": "venice:anthropic/claude-opus-5",
+   "supplier_id": "venice",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-opus-5",
+   "upstream_model": "claude-opus-5",
+   "cost_source": "priced",
+   "price": {
+    "row_id": "est/venice/anthropic/claude-opus-5/models-2026-12-09",
+    "in_pico": 5000000,
+    "out_pico": 25000000,
+    "sha256": "a8bbdfdb0b267aa186411d61c677866b247c07ac9a58b950dd35bf9945964f6b"
+   }
+  },
+  {
+   "route_id": "venice:anthropic/claude-opus-5.5",
+   "supplier_id": "venice",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-opus-5.5",
+   "upstream_model": "claude-opus-5-5",
+   "cost_source": "priced",
+   "price": {
+    "row_id": "est/venice/anthropic/claude-opus-5.5/models-2026-12-09",
+    "in_pico": 4000000,
+    "out_pico": 20000000,
+    "sha256": "501932aac829bb03926c06218d10e8337b7ffbdfb396b9809630abf7a474338f"
+   }
+  },
+  {
+   "route_id": "venice:anthropic/claude-sonnet-5",
+   "supplier_id": "venice",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-sonnet-5",
+   "upstream_model": "claude-sonnet-5",
+   "cost_source": "priced",
+   "price": {
+    "row_id": "est/venice/anthropic/claude-sonnet-5/models-2026-12-09",
+    "in_pico": 2000000,
+    "out_pico": 10000000,
+    "sha256": "e09f91911812361724c092de215dfe8a641c51692ae4ddc669a9a85274aaf99b"
+   }
+  },
+  {
+   "route_id": "venice:anthropic/claude-sonnet-5.5",
+   "supplier_id": "venice",
+   "class": "aggregator",
+   "product_id": "anthropic/claude-sonnet-5.5",
+   "upstream_model": "claude-sonnet-5-5",
+   "cost_source": "priced",
+   "price": {
+    "row_id": "est/venice/anthropic/claude-sonnet-5.5/models-2026-12-09",
+    "in_pico": 2000000,
+    "out_pico": 10000000,
+    "sha256": "bd24de81d81a61dc95159f553b2b8f973d7fbc474d50596bebc5df1362b71e77"
+   }
+  },
+  {
+   "route_id": "venice:openai/gpt-6-luna",
+   "supplier_id": "venice",
+   "class": "aggregator",
+   "product_id": "openai/gpt-6-luna",
+   "upstream_model": "openai-gpt-6-luna",
+   "cost_source": "priced",
+   "price": {
+    "row_id": "est/venice/openai/gpt-6-luna/models-2026-12-09",
+    "in_pico": 100000,
+    "out_pico": 500000,
+    "sha256": "a2c78684f252cab38dc4042d6f9b5a5481b9f427e5759ed114e26f4bc4f75248"
+   }
+  },
+  {
+   "route_id": "venice:openai/gpt-4o-mini",
+   "supplier_id": "venice",
+   "class": "aggregator",
+   "product_id": "openai/gpt-4o-mini",
+   "upstream_model": "openai-gpt-4o-mini-2024-07-18",
+   "cost_source": "priced",
+   "price": {
+    "row_id": "est/venice/openai/gpt-4o-mini/models-2026-12-09",
+    "in_pico": 150000,
+    "out_pico": 600000,
+    "sha256": "426cff8a1262e7afefdc0093bddec726b5101a760814dcdb691ba51767273596"
+   }
+  },
+  {
+   "route_id": "venice:minimax/minimax-m3",
+   "supplier_id": "venice",
+   "class": "aggregator",
+   "product_id": "minimax/minimax-m3",
+   "upstream_model": "minimax-m3-preview",
+   "cost_source": "priced",
+   "price": {
+    "row_id": "est/venice/minimax/minimax-m3/models-2026-12-09",
+    "in_pico": 300000,
+    "out_pico": 1200000,
+    "sha256": "0bd97f5665ff0e4436b2278083aff1c4e522f3df2876c8b50a246b9803daacf5"
+   },
+   "zdr_endpoints": true
+  }
+ ],
+ "official_rows": [
+  {
+   "model": "xiaomi/mimo-v2.6-flash",
+   "retail": {
+    "row_id": "official/xiaomi/mimo-v2.6-flash/maker-endpoint-2026-11-18",
+    "in_pico": 140000,
+    "out_pico": 280000,
+    "cached_in_pico": 2800,
+    "sha256": "2e601ae7a8d784f704692e656583a11e362f5d1e79e5a31087ecd50e4c79c344"
+   },
+   "source": "fugal-subnet data/observations/openrouter_endpoints_2026-11-18.json:28, the maker's endpoint xiaomi/fp8: $0.14 / $0.28, cached $0.0028 per million, read 2026-11-18T17:29Z; equal to menu menu-dbc51dcd79fd3d1f (epoch 26640; tests/fixtures/menu/menu-dbc51dcd79fd3d1f.json)."
+  },
+  {
+   "model": "xiaomi/mimo-v2.6-pro",
+   "retail": {
+    "row_id": "official/xiaomi/mimo-v2.6-pro/maker-endpoint-2026-11-18",
+    "in_pico": 435000,
+    "out_pico": 870000,
+    "cached_in_pico": 3600,
+    "sha256": "6c748357668bbdf65be18a560e99a0da00de0766bc07ca3d7921a9e6fa028787"
+   },
+   "source": "fugal-subnet data/observations/openrouter_endpoints_2026-11-18.json:29, the maker's endpoint xiaomi/fp8: $0.435 / $0.87, cached $0.0036 per million, read 2026-11-18T17:29Z; equal to menu menu-dbc51dcd79fd3d1f (epoch 26640; tests/fixtures/menu/menu-dbc51dcd79fd3d1f.json)."
+  },
+  {
+   "model": "openai/gpt-6.2-sol-pro",
+   "input_allowance_tokens": 2048,
+   "source": "menu sweep 2026-11-29 (77 served rows): the provider reported 2,056 input tokens for a request the gateway estimated at 617 (about 722 bytes), a hidden preamble of at least 1,300 tokens; recorded in fugal_gateway/billing/exposure.py input_bound docstring (lines 257-260) and docs/CONTRACTS.md section 7. 2048 as the test catalog's figure. No retail row: no cached rate is recorded (its cap stays the menu's, cache reads at 0)."
+  }
+ ],
+ "official_exceptions": {
+  "deepseek/deepseek-v4-flash": "DeepSeek retired V4 Flash 0731 on 2026-09-10 and routes the legacy id to V4.1 Flash 1017 (official-china-labs-2026-12-07.md); no maker price for this id; the menu pins third-party hosts",
+  "deepseek/deepseek-v4-pro": "not a DeepSeek id: DeepSeek sells deepseek-v4-pro = V4-Pro-0813 (named product deepseek/deepseek-v4-pro-0813); this menu id pins third-party hosts of an older snapshot",
+  "google/gemini-4-argon": "deprecated: Google routes it to Gemini 4 Carbon at Carbon's rates from 2026-12-15; its own price since 2026-12-01 ($4 / $20, cached $0.20) is now recorded first-hand (an internal note) but no official row is added: the owner left Argon out of the named catalogue and the router's cap for it is not changed in this build",
+  "google/gemma-4-31b-it": "open weights, no maker host (Crusoe, Novita only)",
+  "ibm-granite/granite-4.2-8b": "no IBM host (CoreWeave, DeepInfra only)",
+  "openai/gpt-6.2-sol-pro": "not on any OpenAI API page (404, 2026-12-07, official-us-labs-2026-12-07.md): no official price; only the menu's in / out (2 / 10) (its measured input allowance is in official_rows)",
+  "openai/gpt-oss-120b": "OpenAI does not host it (DeepInfra, Crusoe only)"
+ }
+}

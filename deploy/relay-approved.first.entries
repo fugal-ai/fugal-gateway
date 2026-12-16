@@ -1,0 +1,15 @@
+# The first signed approved relay list for the sealed gateway (D7, S6). Sign with:
+#   fugal-gateway miners sign-approved --key <offline approval key> \
+#     --entries deploy/relay-approved.first.entries --network finney --note "..."
+# Relay image 2 (inference-image-v2026.12.01, compose 95f8572b..., relay 1.0.0) and relay
+# image 3 (relay 2.0.0, fugal-subnet 94f11ae, compose a4264d90...) on BOTH GCP TDX bases
+# finney pins: f4be9383... (from 2026-11-03) and 19420d69... (the 2026-12-13 firmware roll).
+# sign-approved refuses any entry the subnet's validators' list
+# (fugal_subnet.inference.attested.approved_entries("finney")) lacks. Validators on v0.15.0 and
+# v0.16.0 check no relay; image 2 is on the v0.17.0 list at 6a4031a and image 3 on the list at
+# 44163b4 (which keeps relay major 2 only), so the 2026-12-15 list was checked entry by entry
+# against those two (mech1-live-2026-12-15/LOG.md).
+f4be9383e31c6cc87707b2b01ace9114ed958435b524425677e63d65065aa427:95f8572b85cfb01adb006b5244e3e79c603a36295576fc3b4327cb721eaf8aa1
+19420d69ab3736d24d2c1009d12b6855bc591e24fc48f1be985389fcac05f10e:95f8572b85cfb01adb006b5244e3e79c603a36295576fc3b4327cb721eaf8aa1
+f4be9383e31c6cc87707b2b01ace9114ed958435b524425677e63d65065aa427:a4264d9051e413ffa6aca8d2c31f527cfc4fae0985465223b575812b551dd018
+19420d69ab3736d24d2c1009d12b6855bc591e24fc48f1be985389fcac05f10e:a4264d9051e413ffa6aca8d2c31f527cfc4fae0985465223b575812b551dd018

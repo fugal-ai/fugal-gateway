@@ -1,0 +1,33 @@
+{
+  "_provenance": "HAND-WRITTEN to the provider's documented format, NOT captured from a real provider. Written for fugal-gateway M6b; see the M6b report for the fields whose exact behaviour is unsure.",
+  "id": "msg_01HANDWRITTEN",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-example-1",
+  "content": [
+    {
+      "type": "text",
+      "text": "Checking"
+    },
+    {
+      "type": "text",
+      "text": " now."
+    },
+    {
+      "type": "tool_use",
+      "id": "toolu_01C",
+      "name": "get_weather",
+      "input": {
+        "city": "Oslo"
+      }
+    }
+  ],
+  "stop_reason": "tool_use",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 30,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 200,
+    "output_tokens": 17
+  }
+}

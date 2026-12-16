@@ -1,0 +1,59 @@
+{
+  "_note": "GET /health. The site reads `router`. Keys marked optional may be null.",
+  "status": "ok",
+  "queries": 0,
+  "spend_usd": 0.0,
+  "spend_cap_usd": null,
+  "public_tier": false,
+  "signin_required": true,
+  "ledger": true,
+  "free_daily_reqs": 10,
+  "free_daily_usd": 0.02,
+  "budget": {
+    "free_monthly_usd": 50.0,
+    "openrouter_balance_usd": null
+  },
+  "daily_cap_usd": null,
+  "day_spent_usd": 0.0,
+  "router": {
+    "_note": "Fugal.identity verbatim (head hash, protocol, menu); opaque to the gateway"
+  },
+  "journal": {
+    "_note": "What the request journal still owes, from the reconciler (shared by the gateway and the control process). `open`: calls in flight; `unsettled`: usage durable, billing not yet confirmed; `unsettled_stuck`: of those, replayed many times without success; `oldest_unsettled_request_id` (2026-12-07, review 7): the oldest of them, null when none; `rejected`: billing refused for good. The whole object is null (and `status` is `degraded`) when the journal cannot be read.",
+    "open": 0,
+    "open_past_deadline": 0,
+    "unsettled": 0,
+    "unsettled_overdue": 0,
+    "unsettled_stuck": 0,
+    "miner_rows_unassigned": 0,
+    "rejected": 0,
+    "anomalies": 0,
+    "oldest_unsettled_age_s": 0,
+    "oldest_unsettled_request_id": null,
+    "reconciler": {
+      "_note": "This process's reconciler since it started.",
+      "runs": 0,
+      "abandoned": 0,
+      "replayed": 0,
+      "settled": 0,
+      "failed": 0,
+      "rejected": 0,
+      "last_run_age_s": null,
+      "last_error": null
+    }
+  },
+  "limits": {
+    "_note": "The limits in force (added 2026-12-04, additive): answers a minute and answers running at once for an account that has bought credit, and for one that has never bought credit (starter credit only; or unknown, 2026-12-05); answers_per_min_free (2026-12-05): answers a minute for an account only the free tier serves, null when the free tier is off; router_seconds_per_min and queued_picks (2026-12-05): the estimated router seconds a minute fugal/auto picks may use, and the picks that may wait for the router at once, for one account that has bought credit (..._new_account: a free-tier or never-bought account, and also per address of such accounts); default_max_tokens is what a named model is sent when the request sets no max_tokens; max_in_flight (2026-12-07): requests the whole gateway serves at once, past which 503 at_capacity. A per-minute limit that is off is null.",
+    "answers_per_min": 600,
+    "answers_per_min_new_account": 60,
+    "answers_per_min_free": null,
+    "router_seconds_per_min": 24,
+    "router_seconds_per_min_new_account": 12,
+    "queued_picks": null,
+    "queued_picks_new_account": null,
+    "running": 8,
+    "running_new_account": 4,
+    "default_max_tokens": 4096,
+    "max_in_flight": 128
+  }
+}

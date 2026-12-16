@@ -1,0 +1,8 @@
+{
+  "_note": "A 408 when the request body did not arrive in full within FUGAL_GATEWAY_BODY_READ_S (default 15 s) of the gateway starting to read it (2026-12-07, review 7: error.code body_timeout, X-Fugal-Error-Code). Nothing was sent, held or charged; the request's place is given back. Send the whole body with the request.",
+  "error": {
+    "message": "the request body did not arrive in time; nothing was sent or charged. Send the whole body with the request",
+    "type": "invalid_request_error",
+    "code": "body_timeout"
+  }
+}

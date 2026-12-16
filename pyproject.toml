@@ -1,0 +1,83 @@
+[project]
+name = "fugal-gateway"
+version = "0.0.1"
+description = "Fugal inference gateway: router pick, supplier registry, exact ledger"
+requires-python = ">=3.12,<3.13"
+readme = "README.md"
+license = "Apache-2.0"
+dependencies = [
+    "httpx>=0.27",
+    "httpcore>=1.0",
+    "starlette>=0.37",
+    "uvicorn>=0.29",
+    "jsonschema>=4.21",
+    "cryptography>=42",
+    "python-ulid>=2.7",
+    "py-sr25519-bindings>=0.2.4",
+    # Speed (load test 2026-12-07, on the production server: +61% named answers a second, p95 1.32 s -> 0.54 s
+    # at 25 in flight). httpcore looks for sniffio on every pool operation (9% of the CPU
+    # without it); uvicorn uses uvloop and httptools when they are installed, and falls
+    # back to asyncio and h11 when they are not.
+    "sniffio>=1.3",
+    "uvloop>=0.21 ; sys_platform != 'win32' and platform_python_implementation == 'CPython'",
+    "httptools>=0.6",
+]
+
+# The real router (fugal-core, package name `fugal`) is NOT declared here: it is a private
+# repo with torch behind it, and tests use a fake picker. Install it into the serving venv
+# at a pinned commit; see README.md.
+
+[project.scripts]
+fugal-gateway = "fugal_gateway.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.23",
+    "hypothesis>=6.100",
+    "ruff>=0.6",
+    # The public verifier and the operator's push tool (verify/), so the tests run them.
+    "fugal-gateway-verify",
+]
+# The sealed gateway image only (deploy/tdx/). `uv sync` never installs this group; the image
+# installs it from deploy/tdx/requirements.txt, which deploy/tdx/lock_requirements.py writes
+# from uv.lock, so the image runs exactly the versions locked here. The router's libraries are
+# the versions the production server serves with (torch 2.12.1+cpu, transformers 5.13.0, tokenizers 0.22.2,
+# numpy 2.5.1; read on the production server 2026-12-05), so embeddings do not move.
+# dcap-qvl is the subnet's `tee` pin (deploy/requirements-attest.txt).
+image = [
+    "torch==2.12.1",
+    "transformers==5.13.0",
+    "tokenizers==0.22.2",
+    "numpy==2.5.1",
+    "dcap-qvl==0.6.3",
+    "bittensor==10.5.0",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+fugal-gateway-verify = { path = "verify", editable = true }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["fugal_gateway"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

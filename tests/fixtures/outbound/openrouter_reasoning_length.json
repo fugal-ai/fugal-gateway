@@ -1,0 +1,59 @@
+{
+ "id": "gen-1764352457-LUNA",
+ "object": "chat.completion",
+ "created": 1764352457,
+ "model": "openai/gpt-6-luna",
+ "provider": "OpenAI",
+ "system_fingerprint": null,
+ "service_tier": "default",
+ "choices": [
+  {
+   "index": 0,
+   "logprobs": null,
+   "finish_reason": "length",
+   "native_finish_reason": "max_output_tokens",
+   "message": {
+    "role": "assistant",
+    "content": null,
+    "refusal": null,
+    "reasoning": null
+   }
+  }
+ ],
+ "usage": {
+  "prompt_tokens": 23,
+  "completion_tokens": 20,
+  "total_tokens": 43,
+  "cost": 1.23e-05,
+  "is_byok": false,
+  "prompt_tokens_details": {
+   "cached_tokens": 0,
+   "cache_write_tokens": 0,
+   "audio_tokens": 0,
+   "video_tokens": 0
+  },
+  "cost_details": {
+   "upstream_inference_cost": 1.23e-05,
+   "upstream_inference_prompt_cost": 2.3e-06,
+   "upstream_inference_completions_cost": 1e-05
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 20,
+   "image_tokens": 0,
+   "audio_tokens": 0
+  }
+ },
+ "openrouter_metadata": {
+  "requested": "openai/gpt-6-luna",
+  "strategy": "default",
+  "region": "us",
+  "summary": "",
+  "attempt": 1,
+  "is_byok": false,
+  "endpoints": {
+   "total": 3,
+   "available": []
+  },
+  "generation_time": 2100
+ }
+}

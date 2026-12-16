@@ -1,0 +1,392 @@
+{
+ "note": "Production supplier connections (lane supply, 2026-11-28; this file is what runs on the production server, installed from git only: the operator runbook 'Deploy from a commit'). On: saygm, engy, cheaperinference (owner decisions 2026-12-03, Fugal-paid suppliers), chutes and venice (owner decisions 2026-12-09, confirmed 2026-12-10; they replace decision 3 of 2026-12-07, 'Chutes and Venice are not suppliers'). Every other entry is OFF. To turn one on: put its key in <secrets_dir>/<supplier_id>.key (owner fugu, mode 600), add its catalog routes, run `fugal-gateway supplier-test <id> --yes` (paid, a few cents, owner approval per run), then set enabled: true (and verified_against_real_api: true once the test passed). Resellers and marketplaces also need permission_granted: true after written resale permission. Supplier ids are the relay's provider ids. OpenRouter is built in and is not listed here. Keys never go in this file. docs/SUPPLIERS.md.",
+ "secrets_dir": "/etc/fugal-gateway/secrets",
+ "suppliers": [
+  {
+   "supplier_id": "openai",
+   "class": "maker",
+   "enabled": false,
+   "base_url": "https://api.openai.com/v1",
+   "wire": "openai",
+   "key_file": "openai.key",
+   "cost": {
+    "mode": "priced"
+   },
+   "markup": "class",
+   "max_tokens_field": "max_completion_tokens",
+   "extra_allowlist": [
+    "reasoning_effort"
+   ],
+   "request_rules": {
+    "force_body": {
+     "store": false
+    }
+   },
+   "verified_against_real_api": false,
+   "notes": "Wire written from the supplier's documentation; NOT YET RUN against the real API."
+  },
+  {
+   "supplier_id": "anthropic",
+   "class": "maker",
+   "enabled": false,
+   "base_url": "https://api.anthropic.com/v1",
+   "wire": "anthropic",
+   "key_file": "anthropic.key",
+   "cost": {
+    "mode": "priced"
+   },
+   "markup": "class",
+   "verified_against_real_api": false,
+   "notes": "Wire written from the supplier's documentation; NOT YET RUN against the real API."
+  },
+  {
+   "supplier_id": "google",
+   "class": "maker",
+   "enabled": false,
+   "base_url": "https://generativelanguage.googleapis.com/v1beta",
+   "wire": "gemini",
+   "key_file": "google.key",
+   "cost": {
+    "mode": "priced"
+   },
+   "markup": "class",
+   "verified_against_real_api": false,
+   "notes": "Wire written from the supplier's documentation; NOT YET RUN against the real API."
+  },
+  {
+   "supplier_id": "deepseek",
+   "class": "maker",
+   "enabled": false,
+   "base_url": "https://api.deepseek.com",
+   "wire": "openai",
+   "key_file": "deepseek.key",
+   "cost": {
+    "mode": "priced"
+   },
+   "markup": "class",
+   "verified_against_real_api": false,
+   "notes": "Wire written from the supplier's documentation; NOT YET RUN against the real API."
+  },
+  {
+   "supplier_id": "mistral",
+   "class": "maker",
+   "enabled": false,
+   "base_url": "https://api.mistral.ai/v1",
+   "wire": "openai",
+   "key_file": "mistral.key",
+   "cost": {
+    "mode": "priced"
+   },
+   "markup": "class",
+   "verified_against_real_api": false,
+   "notes": "Wire written from the supplier's documentation; NOT YET RUN against the real API."
+  },
+  {
+   "supplier_id": "zai",
+   "class": "maker",
+   "enabled": false,
+   "base_url": "https://api.z.ai/api/paas/v4",
+   "wire": "openai",
+   "key_file": "zai.key",
+   "cost": {
+    "mode": "priced"
+   },
+   "markup": "class",
+   "verified_against_real_api": false,
+   "notes": "Wire written from the supplier's documentation; NOT YET RUN against the real API."
+  },
+  {
+   "supplier_id": "xai",
+   "class": "maker",
+   "enabled": false,
+   "base_url": "https://api.x.ai/v1",
+   "wire": "openai",
+   "key_file": "xai.key",
+   "cost": {
+    "mode": "priced"
+   },
+   "markup": "class",
+   "price_source": {
+    "url": "https://api.x.ai/v1/language-models",
+    "auth": "key",
+    "list": "models",
+    "id": "id",
+    "input": "prompt_text_token_price",
+    "output": "completion_text_token_price",
+    "unit": "cents_per_100m"
+   },
+   "verified_against_real_api": false,
+   "notes": "Wire written from the supplier's documentation; NOT YET RUN against the real API."
+  },
+  {
+   "supplier_id": "moonshot",
+   "class": "maker",
+   "enabled": false,
+   "base_url": "https://api.moonshot.ai/v1",
+   "wire": "openai",
+   "key_file": "moonshot.key",
+   "cost": {
+    "mode": "priced"
+   },
+   "markup": "class",
+   "verified_against_real_api": false,
+   "notes": "Wire written from the supplier's documentation; NOT YET RUN against the real API."
+  },
+  {
+   "supplier_id": "saygm",
+   "class": "marketplace",
+   "enabled": true,
+   "base_url": "https://api.saygm.com/v1",
+   "wire": "openai",
+   "key_file": "saygm.key",
+   "cost": {
+    "mode": "reported",
+    "key": "cost"
+   },
+   "markup": "class",
+   "request_rules": {
+    "force_headers": {
+     "x-gm-routing": "cheapest"
+    }
+   },
+   "price_source": {
+    "url": "https://api.saygm.com/v1/models",
+    "auth": "none",
+    "list": "data",
+    "id": "id",
+    "input": "pricing.dimensions.input_per_mtok_ndollars",
+    "output": "pricing.dimensions.output_per_mtok_ndollars",
+    "shown_input": "price_range.route_ceiling.dimensions.input_per_mtok_ndollars",
+    "shown_output": "price_range.route_ceiling.dimensions.output_per_mtok_ndollars",
+    "unit": "nano_usd_per_million"
+   },
+   "balance_source": {
+    "url": "https://api.saygm.com/v1/credits",
+    "balance": "balance.nano_usd",
+    "unit": "nano_usd"
+   },
+   "reasoning": {
+    "models": {
+     "openai/gpt-6-luna": {
+      "reasoning_effort": [
+       "none",
+       "low",
+       "high"
+      ]
+     },
+     "openai/gpt-6.1-terra": {
+      "reasoning_effort": [
+       "low"
+      ]
+     },
+     "openai/gpt-6.1-sol": {
+      "reasoning_effort": [
+       "low"
+      ]
+     },
+     "openai/gpt-6.2-sol": {
+      "reasoning_effort": [
+       "low"
+      ]
+     },
+     "openai/gpt-6.2-astra": {
+      "reasoning_effort": [
+       "high"
+      ]
+     },
+     "deepseek/deepseek-v4.1-flash-1017": {
+      "reasoning_effort": [
+       "none",
+       "high"
+      ]
+     }
+    }
+   },
+   "requires_permission_note": "Resale permission on file.",
+   "permission_granted": true,
+   "attestation": "saygm-tdx",
+   "verified_against_real_api": true,
+   "notes": "Live-tested against the real API; see docs/SUPPLIERS.md."
+  },
+  {
+   "supplier_id": "engy",
+   "class": "marketplace",
+   "enabled": true,
+   "base_url": "https://api.engy.ai/v1",
+   "wire": "openai",
+   "key_file": "engy.key",
+   "cost": {
+    "mode": "reported",
+    "key": "cost"
+   },
+   "markup": "class",
+   "request_rules": {
+    "force_body": {
+     "provider": {
+      "zdr": true
+     }
+    }
+   },
+   "price_source": {
+    "url": "https://api.engy.ai/v1/models",
+    "auth": "none",
+    "list": "data",
+    "id": "id",
+    "input": "pricing.prompt",
+    "output": "pricing.completion",
+    "unit": "usd_per_token"
+   },
+   "reasoning": {
+    "reasoning_effort": [
+     "none",
+     "minimal",
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ],
+    "reasoning.effort": [
+     "none",
+     "minimal",
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
+   },
+   "requires_permission_note": "Resale permission on file.",
+   "permission_granted": true,
+   "attestation": "none",
+   "verified_against_real_api": true,
+   "notes": "Live-tested against the real API; see docs/SUPPLIERS.md."
+  },
+  {
+   "supplier_id": "chutes",
+   "class": "marketplace",
+   "enabled": true,
+   "base_url": "https://llm.chutes.ai/v1",
+   "wire": "openai",
+   "key_file": "chutes.key",
+   "cost": {
+    "mode": "priced"
+   },
+   "markup": "class",
+   "price_source": {
+    "url": "https://llm.chutes.ai/v1/models",
+    "auth": "none",
+    "list": "data",
+    "id": "id",
+    "input": "pricing.prompt",
+    "output": "pricing.completion",
+    "unit": "usd_per_million"
+   },
+   "requires_permission_note": "Resale permission on file.",
+   "permission_granted": true,
+   "verified_against_real_api": true,
+   "notes": "Live-tested against the real API; see docs/SUPPLIERS.md.",
+   "attestation": "none"
+  },
+  {
+   "supplier_id": "straitly",
+   "class": "reseller",
+   "enabled": false,
+   "base_url": "https://api.straitly.ai/v1",
+   "wire": "openai",
+   "key_file": "straitly.key",
+   "cost": {
+    "mode": "priced"
+   },
+   "markup": "class",
+   "requires_permission_note": "Written resale permission required before use.",
+   "permission_granted": false,
+   "verified_against_real_api": false,
+   "notes": "Wire written from the supplier's documentation; NOT YET RUN against the real API."
+  },
+  {
+   "supplier_id": "cheaperinference",
+   "class": "reseller",
+   "enabled": true,
+   "base_url": "https://api.cheaperinference.com/v1",
+   "wire": "openai",
+   "key_file": "cheaperinference.key",
+   "cost": {
+    "mode": "reported",
+    "key": "cost"
+   },
+   "receipt": "cheaper_inference",
+   "markup": "class",
+   "request_rules": {
+    "force_body": {
+     "zdr": true
+    },
+    "force_headers": {
+     "x-ci-stream-receipt": "1",
+     "x-ci-model-lock": "1",
+     "x-ci-techniques": "off"
+    }
+   },
+   "price_source": {
+    "url": "https://api.cheaperinference.com/v1/models?zdr=true",
+    "auth": "key",
+    "list": "data",
+    "id": "id",
+    "input": "pricing.input_per_million",
+    "output": "pricing.output_per_million",
+    "unit": "usd_per_million"
+   },
+   "reasoning": {
+    "reasoning_effort": [
+     "low",
+     "medium",
+     "high"
+    ],
+    "reasoning.effort": [
+     "low",
+     "medium",
+     "high"
+    ],
+    "reasoning.max_tokens": {
+     "min": 1024,
+     "max": 128000
+    }
+   },
+   "requires_permission_note": "Resale permission on file.",
+   "permission_granted": true,
+   "attestation": "none",
+   "verified_against_real_api": true,
+   "notes": "Live-tested against the real API; see docs/SUPPLIERS.md."
+  },
+  {
+   "supplier_id": "venice",
+   "class": "aggregator",
+   "enabled": true,
+   "base_url": "https://api.venice.ai/api/v1",
+   "wire": "openai",
+   "key_file": "venice.key",
+   "cost": {
+    "mode": "priced"
+   },
+   "markup": "class",
+   "price_source": {
+    "url": "https://api.venice.ai/api/v1/models",
+    "auth": "none",
+    "list": "data",
+    "id": "id",
+    "input": "model_spec.pricing.input.usd",
+    "output": "model_spec.pricing.output.usd",
+    "unit": "usd_per_million"
+   },
+   "verified_against_real_api": true,
+   "notes": "Live-tested against the real API; see docs/SUPPLIERS.md.",
+   "request_rules": {
+    "force_body": {
+     "venice_parameters": {
+      "include_venice_system_prompt": false
+     }
+    }
+   }
+  }
+ ]
+}

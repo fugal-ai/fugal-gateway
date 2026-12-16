@@ -1,0 +1,17 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "fugal/auto",
+      "object": "model",
+      "owned_by": "fugal",
+      "description": "Routes each request to the model with the best odds-vs-price trade for that question."
+    },
+    {
+      "id": "openai/gpt-6.1-sol",
+      "object": "model",
+      "owned_by": "openai"
+    }
+  ],
+  "_note": "fugal/auto first and unchanged, then one row per named-model product (the second item is the shape of those rows). The pre-rename ids openfugu/auto and fugu2 were listed until 2026-12-04 and are now neither listed nor accepted."
+}

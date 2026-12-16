@@ -1,0 +1,8 @@
+{
+  "_note": "A router request (fugal/auto, or no model) carrying an image, audio, file or document part (chat) or an image or document block (messages), anywhere, tool results included (2026-12-05). Refused before the pick: nothing is reserved, called or billed. Also X-Fugal-Error-Code. Name a model from GET /v1/models that accepts images.",
+  "error": {
+    "message": "fugal/auto answers text only: name a model from GET /v1/models that accepts images",
+    "type": "invalid_request_error",
+    "code": "router_needs_named_model"
+  }
+}

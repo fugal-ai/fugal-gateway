@@ -1,0 +1,8 @@
+: HAND-WRITTEN to the provider's documented format, NOT captured from a real provider. Written for fugal-gateway M6b; see the M6b report for the fields whose exact behaviour is unsure.
+
+data: {"candidates": [{"content": {"parts": [{"text": "Hello"}], "role": "model"}, "index": 0}], "usageMetadata": {"promptTokenCount": 400, "totalTokenCount": 400, "cachedContentTokenCount": 300}, "modelVersion": "gemini-example-1", "responseId": "handwritten-1"}
+
+data: {"candidates": [{"content": {"parts": [{"text": ", world."}], "role": "model"}, "index": 0}], "usageMetadata": {"promptTokenCount": 400, "candidatesTokenCount": 4, "totalTokenCount": 404, "cachedContentTokenCount": 300}, "modelVersion": "gemini-example-1", "responseId": "handwritten-1"}
+
+data: {"candidates": [{"content": {"parts": [{"text": " Done."}], "role": "model"}, "index": 0, "finishReason": "STOP"}], "usageMetadata": {"promptTokenCount": 400, "candidatesTokenCount": 6, "thoughtsTokenCount": 20, "totalTokenCount": 426, "cachedContentTokenCount": 300}, "modelVersion": "gemini-example-1", "responseId": "handwritten-1"}
+

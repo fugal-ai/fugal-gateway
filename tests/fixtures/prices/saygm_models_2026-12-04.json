@@ -1,0 +1,995 @@
+{
+ "_note": "Real answer of GET https://api.saygm.com/v1/models (no key), read 2026-12-04 16:30:41 UTC. Trimmed to the catalog's SayGM models and two others; entries unchanged. pricing.dimensions are integer nano-dollars per million tokens (pricing.unit ndollars_per_mtok); pricing.basis cheapest_eligible_offer (the floor); price_range.route_ceiling is the dearest eligible offer.",
+ "object": "list",
+ "data": [
+  {
+   "id": "claude-haiku-5-5",
+   "object": "model",
+   "created": 1704067200,
+   "owned_by": "anthropic",
+   "tier": "frontier",
+   "model_class": "frontier",
+   "confidential": false,
+   "gateway_provider": "anthropic",
+   "api_shapes": [
+    "messages",
+    "chat.completions"
+   ],
+   "pricing": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "basis": "cheapest_eligible_offer",
+    "dimensions": {
+     "input_per_mtok_ndollars": 51500000,
+     "output_per_mtok_ndollars": 257500000,
+     "cache_read_per_mtok_ndollars": 5150000,
+     "cache_write_5m_per_mtok_ndollars": 64375000,
+     "cache_write_1h_per_mtok_ndollars": 103000000,
+     "long_context_threshold_tokens": 100000,
+     "long_context_input_per_mtok_ndollars": 257500000,
+     "long_context_output_per_mtok_ndollars": 1287500000,
+     "long_context_cache_read_per_mtok_ndollars": 25750000,
+     "long_context_cache_write_5m_per_mtok_ndollars": 321875000,
+     "long_context_cache_write_1h_per_mtok_ndollars": 515000000
+    },
+    "surcharges": {
+     "anthropic_code_exec": {
+      "kind": "per_hour",
+      "per_hour_ndollars": 50000000
+     },
+     "anthropic_web_search": {
+      "kind": "per_event",
+      "unit_ndollars": 10000000
+     }
+    }
+   },
+   "price_range": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "floor": {
+     "basis": "cheapest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 51500000,
+      "output_per_mtok_ndollars": 257500000,
+      "cache_read_per_mtok_ndollars": 5150000,
+      "cache_write_5m_per_mtok_ndollars": 64375000,
+      "cache_write_1h_per_mtok_ndollars": 103000000,
+      "long_context_threshold_tokens": 100000,
+      "long_context_input_per_mtok_ndollars": 257500000,
+      "long_context_output_per_mtok_ndollars": 1287500000,
+      "long_context_cache_read_per_mtok_ndollars": 25750000,
+      "long_context_cache_write_5m_per_mtok_ndollars": 321875000,
+      "long_context_cache_write_1h_per_mtok_ndollars": 515000000
+     }
+    },
+    "route_ceiling": {
+     "basis": "highest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 51500000,
+      "output_per_mtok_ndollars": 257500000,
+      "cache_read_per_mtok_ndollars": 5150000,
+      "cache_write_5m_per_mtok_ndollars": 64375000,
+      "cache_write_1h_per_mtok_ndollars": 103000000,
+      "long_context_threshold_tokens": 100000,
+      "long_context_input_per_mtok_ndollars": 257500000,
+      "long_context_output_per_mtok_ndollars": 1287500000,
+      "long_context_cache_read_per_mtok_ndollars": 25750000,
+      "long_context_cache_write_5m_per_mtok_ndollars": 321875000,
+      "long_context_cache_write_1h_per_mtok_ndollars": 515000000
+     }
+    },
+    "ceiling": {
+     "basis": "published_retail",
+     "dimensions": {
+      "input_per_mtok_ndollars": 100000000,
+      "output_per_mtok_ndollars": 500000000,
+      "cache_read_per_mtok_ndollars": 10000000,
+      "cache_write_5m_per_mtok_ndollars": 125000000,
+      "cache_write_1h_per_mtok_ndollars": 200000000,
+      "long_context_threshold_tokens": 100000,
+      "long_context_input_per_mtok_ndollars": 500000000,
+      "long_context_output_per_mtok_ndollars": 2500000000,
+      "long_context_cache_read_per_mtok_ndollars": 50000000,
+      "long_context_cache_write_5m_per_mtok_ndollars": 625000000,
+      "long_context_cache_write_1h_per_mtok_ndollars": 1000000000
+     }
+    }
+   },
+   "available": true,
+   "coming_soon": false,
+   "capabilities": {
+    "vision": true,
+    "tools": true,
+    "image_input": true,
+    "image_output": false,
+    "image_generation": false,
+    "video_generation": false
+   }
+  },
+  {
+   "id": "claude-opus-5-5",
+   "object": "model",
+   "created": 1704067200,
+   "owned_by": "anthropic",
+   "tier": "frontier",
+   "model_class": "frontier",
+   "confidential": false,
+   "gateway_provider": "anthropic",
+   "api_shapes": [
+    "messages",
+    "chat.completions"
+   ],
+   "pricing": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "basis": "cheapest_eligible_offer",
+    "dimensions": {
+     "input_per_mtok_ndollars": 2060000000,
+     "output_per_mtok_ndollars": 10300000000,
+     "cache_read_per_mtok_ndollars": 103000000,
+     "cache_write_5m_per_mtok_ndollars": 2575000000,
+     "cache_write_1h_per_mtok_ndollars": 4120000000
+    },
+    "surcharges": {
+     "anthropic_code_exec": {
+      "kind": "per_hour",
+      "per_hour_ndollars": 50000000
+     },
+     "anthropic_web_search": {
+      "kind": "per_event",
+      "unit_ndollars": 10000000
+     }
+    }
+   },
+   "price_range": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "floor": {
+     "basis": "cheapest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 2060000000,
+      "output_per_mtok_ndollars": 10300000000,
+      "cache_read_per_mtok_ndollars": 103000000,
+      "cache_write_5m_per_mtok_ndollars": 2575000000,
+      "cache_write_1h_per_mtok_ndollars": 4120000000
+     }
+    },
+    "route_ceiling": {
+     "basis": "highest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 3502000000,
+      "output_per_mtok_ndollars": 17510000000,
+      "cache_read_per_mtok_ndollars": 175100000,
+      "cache_write_5m_per_mtok_ndollars": 4377500000,
+      "cache_write_1h_per_mtok_ndollars": 7004000000
+     }
+    },
+    "ceiling": {
+     "basis": "published_retail",
+     "dimensions": {
+      "input_per_mtok_ndollars": 4000000000,
+      "output_per_mtok_ndollars": 20000000000,
+      "cache_read_per_mtok_ndollars": 200000000,
+      "cache_write_5m_per_mtok_ndollars": 5000000000,
+      "cache_write_1h_per_mtok_ndollars": 8000000000
+     }
+    }
+   },
+   "available": true,
+   "coming_soon": false,
+   "capabilities": {
+    "vision": true,
+    "tools": true,
+    "image_input": true,
+    "image_output": false,
+    "image_generation": false,
+    "video_generation": false
+   }
+  },
+  {
+   "id": "claude-sonnet-5-5",
+   "object": "model",
+   "created": 1704067200,
+   "owned_by": "anthropic",
+   "tier": "frontier",
+   "model_class": "frontier",
+   "confidential": false,
+   "gateway_provider": "anthropic",
+   "api_shapes": [
+    "messages",
+    "chat.completions"
+   ],
+   "pricing": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "basis": "cheapest_eligible_offer",
+    "dimensions": {
+     "input_per_mtok_ndollars": 1030000000,
+     "output_per_mtok_ndollars": 5150000000,
+     "cache_read_per_mtok_ndollars": 51500000,
+     "cache_write_5m_per_mtok_ndollars": 1287500000,
+     "cache_write_1h_per_mtok_ndollars": 2060000000
+    },
+    "surcharges": {
+     "anthropic_code_exec": {
+      "kind": "per_hour",
+      "per_hour_ndollars": 50000000
+     },
+     "anthropic_web_search": {
+      "kind": "per_event",
+      "unit_ndollars": 10000000
+     }
+    }
+   },
+   "price_range": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "floor": {
+     "basis": "cheapest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 1030000000,
+      "output_per_mtok_ndollars": 5150000000,
+      "cache_read_per_mtok_ndollars": 51500000,
+      "cache_write_5m_per_mtok_ndollars": 1287500000,
+      "cache_write_1h_per_mtok_ndollars": 2060000000
+     }
+    },
+    "route_ceiling": {
+     "basis": "highest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 1751000000,
+      "output_per_mtok_ndollars": 8755000000,
+      "cache_read_per_mtok_ndollars": 87550000,
+      "cache_write_5m_per_mtok_ndollars": 2188750000,
+      "cache_write_1h_per_mtok_ndollars": 3502000000
+     }
+    },
+    "ceiling": {
+     "basis": "published_retail",
+     "dimensions": {
+      "input_per_mtok_ndollars": 2000000000,
+      "output_per_mtok_ndollars": 10000000000,
+      "cache_read_per_mtok_ndollars": 100000000,
+      "cache_write_5m_per_mtok_ndollars": 2500000000,
+      "cache_write_1h_per_mtok_ndollars": 4000000000
+     }
+    }
+   },
+   "available": true,
+   "coming_soon": false,
+   "capabilities": {
+    "vision": true,
+    "tools": true,
+    "image_input": true,
+    "image_output": false,
+    "image_generation": false,
+    "video_generation": false
+   }
+  },
+  {
+   "id": "deepseek-v4.1-flash-1017",
+   "object": "model",
+   "created": 1704067200,
+   "owned_by": "deepseek",
+   "tier": "open",
+   "model_class": "open",
+   "confidential": false,
+   "display_name": "DeepSeek-V4.1-Flash-1017",
+   "gateway_provider": "deepseek",
+   "api_shapes": [
+    "chat.completions"
+   ],
+   "pricing": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "basis": "cheapest_eligible_offer",
+    "dimensions": {
+     "input_per_mtok_ndollars": 74160000,
+     "output_per_mtok_ndollars": 296640000,
+     "cache_read_per_mtok_ndollars": 1483200
+    },
+    "surcharges": {}
+   },
+   "price_range": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "floor": {
+     "basis": "cheapest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 74160000,
+      "output_per_mtok_ndollars": 296640000,
+      "cache_read_per_mtok_ndollars": 1483200
+     }
+    },
+    "route_ceiling": {
+     "basis": "highest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 247200000,
+      "output_per_mtok_ndollars": 988800000,
+      "cache_read_per_mtok_ndollars": 4944000
+     }
+    },
+    "ceiling": {
+     "basis": "published_retail",
+     "dimensions": {
+      "input_per_mtok_ndollars": 300000000,
+      "output_per_mtok_ndollars": 1200000000,
+      "cache_read_per_mtok_ndollars": 6000000
+     }
+    }
+   },
+   "available": true,
+   "coming_soon": false,
+   "capabilities": {
+    "vision": true,
+    "tools": true,
+    "image_input": true,
+    "image_output": false,
+    "image_generation": false,
+    "video_generation": false
+   }
+  },
+  {
+   "id": "gpt-6-luna",
+   "object": "model",
+   "created": 1704067200,
+   "owned_by": "openai",
+   "tier": "frontier",
+   "model_class": "frontier",
+   "confidential": false,
+   "display_name": "GPT-6 Luna",
+   "gateway_provider": "openai",
+   "api_shapes": [
+    "chat.completions",
+    "responses"
+   ],
+   "pricing": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "basis": "cheapest_eligible_offer",
+    "dimensions": {
+     "input_per_mtok_ndollars": 51500000,
+     "output_per_mtok_ndollars": 257500000,
+     "cache_read_per_mtok_ndollars": 5150000,
+     "cache_write_per_mtok_ndollars": 64375000,
+     "long_context_threshold_tokens": 272000,
+     "long_context_input_per_mtok_ndollars": 103000000,
+     "long_context_output_per_mtok_ndollars": 386250000,
+     "long_context_cache_read_per_mtok_ndollars": 10300000,
+     "long_context_cache_write_per_mtok_ndollars": 128750000
+    },
+    "surcharges": {}
+   },
+   "price_range": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "floor": {
+     "basis": "cheapest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 51500000,
+      "output_per_mtok_ndollars": 257500000,
+      "cache_read_per_mtok_ndollars": 5150000,
+      "cache_write_per_mtok_ndollars": 64375000,
+      "long_context_threshold_tokens": 272000,
+      "long_context_input_per_mtok_ndollars": 103000000,
+      "long_context_output_per_mtok_ndollars": 386250000,
+      "long_context_cache_read_per_mtok_ndollars": 10300000,
+      "long_context_cache_write_per_mtok_ndollars": 128750000
+     }
+    },
+    "route_ceiling": {
+     "basis": "highest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 86520000,
+      "output_per_mtok_ndollars": 432600000,
+      "cache_read_per_mtok_ndollars": 8652000,
+      "cache_write_per_mtok_ndollars": 108150000,
+      "long_context_threshold_tokens": 272000,
+      "long_context_input_per_mtok_ndollars": 173040000,
+      "long_context_output_per_mtok_ndollars": 648900000,
+      "long_context_cache_read_per_mtok_ndollars": 17304000,
+      "long_context_cache_write_per_mtok_ndollars": 216300000
+     }
+    },
+    "ceiling": {
+     "basis": "published_retail",
+     "dimensions": {
+      "input_per_mtok_ndollars": 100000000,
+      "output_per_mtok_ndollars": 500000000,
+      "cache_read_per_mtok_ndollars": 10000000,
+      "cache_write_per_mtok_ndollars": 125000000,
+      "long_context_threshold_tokens": 272000,
+      "long_context_input_per_mtok_ndollars": 200000000,
+      "long_context_output_per_mtok_ndollars": 750000000,
+      "long_context_cache_read_per_mtok_ndollars": 20000000,
+      "long_context_cache_write_per_mtok_ndollars": 250000000
+     }
+    }
+   },
+   "available": true,
+   "coming_soon": false,
+   "capabilities": {
+    "vision": true,
+    "tools": true,
+    "image_input": true,
+    "image_output": false,
+    "image_generation": false,
+    "video_generation": false
+   }
+  },
+  {
+   "id": "gpt-6.1-sol",
+   "object": "model",
+   "created": 1704067200,
+   "owned_by": "openai",
+   "tier": "frontier",
+   "model_class": "frontier",
+   "confidential": false,
+   "display_name": "GPT-6.1 Sol",
+   "gateway_provider": "openai",
+   "api_shapes": [
+    "chat.completions",
+    "responses"
+   ],
+   "pricing": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "basis": "cheapest_eligible_offer",
+    "dimensions": {
+     "input_per_mtok_ndollars": 1030000000,
+     "output_per_mtok_ndollars": 5150000000,
+     "cache_read_per_mtok_ndollars": 51500000,
+     "cache_write_per_mtok_ndollars": 1287500000,
+     "long_context_threshold_tokens": 272000,
+     "long_context_input_per_mtok_ndollars": 2060000000,
+     "long_context_output_per_mtok_ndollars": 7725000000,
+     "long_context_cache_read_per_mtok_ndollars": 103000000,
+     "long_context_cache_write_per_mtok_ndollars": 2575000000
+    },
+    "surcharges": {}
+   },
+   "price_range": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "floor": {
+     "basis": "cheapest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 1030000000,
+      "output_per_mtok_ndollars": 5150000000,
+      "cache_read_per_mtok_ndollars": 51500000,
+      "cache_write_per_mtok_ndollars": 1287500000,
+      "long_context_threshold_tokens": 272000,
+      "long_context_input_per_mtok_ndollars": 2060000000,
+      "long_context_output_per_mtok_ndollars": 7725000000,
+      "long_context_cache_read_per_mtok_ndollars": 103000000,
+      "long_context_cache_write_per_mtok_ndollars": 2575000000
+     }
+    },
+    "route_ceiling": {
+     "basis": "highest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 1751000000,
+      "output_per_mtok_ndollars": 8755000000,
+      "cache_read_per_mtok_ndollars": 87550000,
+      "cache_write_per_mtok_ndollars": 2188750000,
+      "long_context_threshold_tokens": 272000,
+      "long_context_input_per_mtok_ndollars": 3502000000,
+      "long_context_output_per_mtok_ndollars": 13132500000,
+      "long_context_cache_read_per_mtok_ndollars": 175100000,
+      "long_context_cache_write_per_mtok_ndollars": 4377500000
+     }
+    },
+    "ceiling": {
+     "basis": "published_retail",
+     "dimensions": {
+      "input_per_mtok_ndollars": 2000000000,
+      "output_per_mtok_ndollars": 10000000000,
+      "cache_read_per_mtok_ndollars": 100000000,
+      "cache_write_per_mtok_ndollars": 2500000000,
+      "long_context_threshold_tokens": 272000,
+      "long_context_input_per_mtok_ndollars": 4000000000,
+      "long_context_output_per_mtok_ndollars": 15000000000,
+      "long_context_cache_read_per_mtok_ndollars": 200000000,
+      "long_context_cache_write_per_mtok_ndollars": 5000000000
+     }
+    }
+   },
+   "available": true,
+   "coming_soon": false,
+   "capabilities": {
+    "vision": true,
+    "tools": true,
+    "image_input": true,
+    "image_output": false,
+    "image_generation": false,
+    "video_generation": false
+   }
+  },
+  {
+   "id": "gpt-6.1-terra",
+   "object": "model",
+   "created": 1704067200,
+   "owned_by": "openai",
+   "tier": "frontier",
+   "model_class": "frontier",
+   "confidential": false,
+   "display_name": "GPT-6.1 Terra",
+   "gateway_provider": "openai",
+   "api_shapes": [
+    "chat.completions",
+    "responses"
+   ],
+   "pricing": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "basis": "cheapest_eligible_offer",
+    "dimensions": {
+     "input_per_mtok_ndollars": 515000000,
+     "output_per_mtok_ndollars": 2575000000,
+     "cache_read_per_mtok_ndollars": 25750000,
+     "cache_write_per_mtok_ndollars": 643750000,
+     "long_context_threshold_tokens": 272000,
+     "long_context_input_per_mtok_ndollars": 1030000000,
+     "long_context_output_per_mtok_ndollars": 3862500000,
+     "long_context_cache_read_per_mtok_ndollars": 51500000,
+     "long_context_cache_write_per_mtok_ndollars": 1287500000
+    },
+    "surcharges": {}
+   },
+   "price_range": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "floor": {
+     "basis": "cheapest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 515000000,
+      "output_per_mtok_ndollars": 2575000000,
+      "cache_read_per_mtok_ndollars": 25750000,
+      "cache_write_per_mtok_ndollars": 643750000,
+      "long_context_threshold_tokens": 272000,
+      "long_context_input_per_mtok_ndollars": 1030000000,
+      "long_context_output_per_mtok_ndollars": 3862500000,
+      "long_context_cache_read_per_mtok_ndollars": 51500000,
+      "long_context_cache_write_per_mtok_ndollars": 1287500000
+     }
+    },
+    "route_ceiling": {
+     "basis": "highest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 875500000,
+      "output_per_mtok_ndollars": 4377500000,
+      "cache_read_per_mtok_ndollars": 43775000,
+      "cache_write_per_mtok_ndollars": 1094375000,
+      "long_context_threshold_tokens": 272000,
+      "long_context_input_per_mtok_ndollars": 1751000000,
+      "long_context_output_per_mtok_ndollars": 6566250000,
+      "long_context_cache_read_per_mtok_ndollars": 87550000,
+      "long_context_cache_write_per_mtok_ndollars": 2188750000
+     }
+    },
+    "ceiling": {
+     "basis": "published_retail",
+     "dimensions": {
+      "input_per_mtok_ndollars": 1000000000,
+      "output_per_mtok_ndollars": 5000000000,
+      "cache_read_per_mtok_ndollars": 50000000,
+      "cache_write_per_mtok_ndollars": 1250000000,
+      "long_context_threshold_tokens": 272000,
+      "long_context_input_per_mtok_ndollars": 2000000000,
+      "long_context_output_per_mtok_ndollars": 7500000000,
+      "long_context_cache_read_per_mtok_ndollars": 100000000,
+      "long_context_cache_write_per_mtok_ndollars": 2500000000
+     }
+    }
+   },
+   "available": true,
+   "coming_soon": false,
+   "capabilities": {
+    "vision": true,
+    "tools": true,
+    "image_input": true,
+    "image_output": false,
+    "image_generation": false,
+    "video_generation": false
+   }
+  },
+  {
+   "id": "gpt-6.2-astra",
+   "object": "model",
+   "created": 1704067200,
+   "owned_by": "openai",
+   "tier": "frontier",
+   "model_class": "frontier",
+   "confidential": false,
+   "display_name": "GPT-6.2 Astra",
+   "gateway_provider": "openai",
+   "api_shapes": [
+    "chat.completions",
+    "responses"
+   ],
+   "pricing": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "basis": "cheapest_eligible_offer",
+    "dimensions": {
+     "input_per_mtok_ndollars": 3419600000,
+     "output_per_mtok_ndollars": 17098000000,
+     "cache_read_per_mtok_ndollars": 170980000,
+     "cache_write_per_mtok_ndollars": 4274500000,
+     "long_context_threshold_tokens": 272000,
+     "long_context_input_per_mtok_ndollars": 6839200000,
+     "long_context_output_per_mtok_ndollars": 25647000000,
+     "long_context_cache_read_per_mtok_ndollars": 341960000,
+     "long_context_cache_write_per_mtok_ndollars": 8549000000
+    },
+    "surcharges": {}
+   },
+   "price_range": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "floor": {
+     "basis": "cheapest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 3419600000,
+      "output_per_mtok_ndollars": 17098000000,
+      "cache_read_per_mtok_ndollars": 170980000,
+      "cache_write_per_mtok_ndollars": 4274500000,
+      "long_context_threshold_tokens": 272000,
+      "long_context_input_per_mtok_ndollars": 6839200000,
+      "long_context_output_per_mtok_ndollars": 25647000000,
+      "long_context_cache_read_per_mtok_ndollars": 341960000,
+      "long_context_cache_write_per_mtok_ndollars": 8549000000
+     }
+    },
+    "route_ceiling": {
+     "basis": "highest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 7004000000,
+      "output_per_mtok_ndollars": 35020000000,
+      "cache_read_per_mtok_ndollars": 350200000,
+      "cache_write_per_mtok_ndollars": 8755000000,
+      "long_context_threshold_tokens": 272000,
+      "long_context_input_per_mtok_ndollars": 14008000000,
+      "long_context_output_per_mtok_ndollars": 52530000000,
+      "long_context_cache_read_per_mtok_ndollars": 700400000,
+      "long_context_cache_write_per_mtok_ndollars": 17510000000
+     }
+    },
+    "ceiling": {
+     "basis": "published_retail",
+     "dimensions": {
+      "input_per_mtok_ndollars": 8000000000,
+      "output_per_mtok_ndollars": 40000000000,
+      "cache_read_per_mtok_ndollars": 400000000,
+      "cache_write_per_mtok_ndollars": 10000000000,
+      "long_context_threshold_tokens": 272000,
+      "long_context_input_per_mtok_ndollars": 16000000000,
+      "long_context_output_per_mtok_ndollars": 60000000000,
+      "long_context_cache_read_per_mtok_ndollars": 800000000,
+      "long_context_cache_write_per_mtok_ndollars": 20000000000
+     }
+    }
+   },
+   "available": true,
+   "coming_soon": false,
+   "capabilities": {
+    "vision": true,
+    "tools": true,
+    "image_input": true,
+    "image_output": false,
+    "image_generation": false,
+    "video_generation": false
+   }
+  },
+  {
+   "id": "gpt-6.2-sol",
+   "object": "model",
+   "created": 1704067200,
+   "owned_by": "openai",
+   "tier": "frontier",
+   "model_class": "frontier",
+   "confidential": false,
+   "display_name": "GPT-6.2 Sol",
+   "gateway_provider": "openai",
+   "api_shapes": [
+    "chat.completions",
+    "responses"
+   ],
+   "pricing": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "basis": "cheapest_eligible_offer",
+    "dimensions": {
+     "input_per_mtok_ndollars": 937300000,
+     "output_per_mtok_ndollars": 4686500000,
+     "cache_read_per_mtok_ndollars": 46865000,
+     "cache_write_per_mtok_ndollars": 1171625000,
+     "long_context_threshold_tokens": 272000,
+     "long_context_input_per_mtok_ndollars": 1874600000,
+     "long_context_output_per_mtok_ndollars": 7029750000,
+     "long_context_cache_read_per_mtok_ndollars": 93730000,
+     "long_context_cache_write_per_mtok_ndollars": 2343250000
+    },
+    "surcharges": {}
+   },
+   "price_range": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "floor": {
+     "basis": "cheapest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 937300000,
+      "output_per_mtok_ndollars": 4686500000,
+      "cache_read_per_mtok_ndollars": 46865000,
+      "cache_write_per_mtok_ndollars": 1171625000,
+      "long_context_threshold_tokens": 272000,
+      "long_context_input_per_mtok_ndollars": 1874600000,
+      "long_context_output_per_mtok_ndollars": 7029750000,
+      "long_context_cache_read_per_mtok_ndollars": 93730000,
+      "long_context_cache_write_per_mtok_ndollars": 2343250000
+     }
+    },
+    "route_ceiling": {
+     "basis": "highest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 1751000000,
+      "output_per_mtok_ndollars": 8755000000,
+      "cache_read_per_mtok_ndollars": 87550000,
+      "cache_write_per_mtok_ndollars": 2188750000,
+      "long_context_threshold_tokens": 272000,
+      "long_context_input_per_mtok_ndollars": 3502000000,
+      "long_context_output_per_mtok_ndollars": 13132500000,
+      "long_context_cache_read_per_mtok_ndollars": 175100000,
+      "long_context_cache_write_per_mtok_ndollars": 4377500000
+     }
+    },
+    "ceiling": {
+     "basis": "published_retail",
+     "dimensions": {
+      "input_per_mtok_ndollars": 2000000000,
+      "output_per_mtok_ndollars": 10000000000,
+      "cache_read_per_mtok_ndollars": 100000000,
+      "cache_write_per_mtok_ndollars": 2500000000,
+      "long_context_threshold_tokens": 272000,
+      "long_context_input_per_mtok_ndollars": 4000000000,
+      "long_context_output_per_mtok_ndollars": 15000000000,
+      "long_context_cache_read_per_mtok_ndollars": 200000000,
+      "long_context_cache_write_per_mtok_ndollars": 5000000000
+     }
+    }
+   },
+   "available": true,
+   "coming_soon": false,
+   "capabilities": {
+    "vision": true,
+    "tools": true,
+    "image_input": true,
+    "image_output": false,
+    "image_generation": false,
+    "video_generation": false
+   }
+  },
+  {
+   "id": "kimi-k3.1-pro",
+   "object": "model",
+   "created": 1704067200,
+   "owned_by": "moonshot",
+   "tier": "open",
+   "model_class": "open",
+   "confidential": false,
+   "gateway_provider": "moonshot",
+   "api_shapes": [
+    "chat.completions"
+   ],
+   "pricing": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "basis": "cheapest_eligible_offer",
+    "dimensions": {
+     "input_per_mtok_ndollars": 1030000000,
+     "output_per_mtok_ndollars": 5150000000,
+     "cache_read_per_mtok_ndollars": 103000000
+    },
+    "surcharges": {}
+   },
+   "price_range": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "floor": {
+     "basis": "cheapest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 1030000000,
+      "output_per_mtok_ndollars": 5150000000,
+      "cache_read_per_mtok_ndollars": 103000000
+     }
+    },
+    "route_ceiling": {
+     "basis": "highest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 1854000000,
+      "output_per_mtok_ndollars": 9270000000,
+      "cache_read_per_mtok_ndollars": 185400000
+     }
+    },
+    "ceiling": {
+     "basis": "published_retail",
+     "dimensions": {
+      "input_per_mtok_ndollars": 2000000000,
+      "output_per_mtok_ndollars": 10000000000,
+      "cache_read_per_mtok_ndollars": 200000000
+     }
+    }
+   },
+   "available": true,
+   "coming_soon": false,
+   "capabilities": {
+    "vision": true,
+    "tools": true,
+    "image_input": true,
+    "image_output": false,
+    "image_generation": false,
+    "video_generation": false
+   }
+  },
+  {
+   "id": "claude-fable-5",
+   "object": "model",
+   "created": 1704067200,
+   "owned_by": "anthropic",
+   "tier": "frontier",
+   "model_class": "frontier",
+   "confidential": false,
+   "gateway_provider": "anthropic",
+   "api_shapes": [
+    "messages",
+    "chat.completions"
+   ],
+   "pricing": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "basis": "cheapest_eligible_offer",
+    "dimensions": {
+     "input_per_mtok_ndollars": 5150000000,
+     "output_per_mtok_ndollars": 25750000000,
+     "cache_read_per_mtok_ndollars": 515000000,
+     "cache_write_5m_per_mtok_ndollars": 6437500000,
+     "cache_write_1h_per_mtok_ndollars": 10300000000
+    },
+    "surcharges": {
+     "anthropic_code_exec": {
+      "kind": "per_hour",
+      "per_hour_ndollars": 50000000
+     },
+     "anthropic_web_search": {
+      "kind": "per_event",
+      "unit_ndollars": 10000000
+     }
+    }
+   },
+   "price_range": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "floor": {
+     "basis": "cheapest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 5150000000,
+      "output_per_mtok_ndollars": 25750000000,
+      "cache_read_per_mtok_ndollars": 515000000,
+      "cache_write_5m_per_mtok_ndollars": 6437500000,
+      "cache_write_1h_per_mtok_ndollars": 10300000000
+     }
+    },
+    "route_ceiling": {
+     "basis": "highest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 9270000000,
+      "output_per_mtok_ndollars": 46350000000,
+      "cache_read_per_mtok_ndollars": 927000000,
+      "cache_write_5m_per_mtok_ndollars": 11587500000,
+      "cache_write_1h_per_mtok_ndollars": 18540000000
+     }
+    },
+    "ceiling": {
+     "basis": "published_retail",
+     "dimensions": {
+      "input_per_mtok_ndollars": 10000000000,
+      "output_per_mtok_ndollars": 50000000000,
+      "cache_read_per_mtok_ndollars": 1000000000,
+      "cache_write_5m_per_mtok_ndollars": 12500000000,
+      "cache_write_1h_per_mtok_ndollars": 20000000000
+     }
+    }
+   },
+   "available": true,
+   "coming_soon": false,
+   "capabilities": {
+    "vision": true,
+    "tools": true,
+    "image_input": true,
+    "image_output": false,
+    "image_generation": false,
+    "video_generation": false
+   }
+  },
+  {
+   "id": "claude-fable-5-1",
+   "object": "model",
+   "created": 1704067200,
+   "owned_by": "anthropic",
+   "tier": "frontier",
+   "model_class": "frontier",
+   "confidential": false,
+   "gateway_provider": "anthropic",
+   "api_shapes": [
+    "messages",
+    "chat.completions"
+   ],
+   "pricing": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "basis": "cheapest_eligible_offer",
+    "dimensions": {
+     "input_per_mtok_ndollars": 5150000000,
+     "output_per_mtok_ndollars": 25750000000,
+     "cache_read_per_mtok_ndollars": 128750000,
+     "cache_write_5m_per_mtok_ndollars": 6437500000,
+     "cache_write_1h_per_mtok_ndollars": 10300000000
+    },
+    "surcharges": {
+     "anthropic_code_exec": {
+      "kind": "per_hour",
+      "per_hour_ndollars": 50000000
+     },
+     "anthropic_web_search": {
+      "kind": "per_event",
+      "unit_ndollars": 10000000
+     }
+    }
+   },
+   "price_range": {
+    "unit": "ndollars_per_mtok",
+    "currency": "USD",
+    "floor": {
+     "basis": "cheapest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 5150000000,
+      "output_per_mtok_ndollars": 25750000000,
+      "cache_read_per_mtok_ndollars": 128750000,
+      "cache_write_5m_per_mtok_ndollars": 6437500000,
+      "cache_write_1h_per_mtok_ndollars": 10300000000
+     }
+    },
+    "route_ceiling": {
+     "basis": "highest_eligible_offer",
+     "dimensions": {
+      "input_per_mtok_ndollars": 9270000000,
+      "output_per_mtok_ndollars": 46350000000,
+      "cache_read_per_mtok_ndollars": 231750000,
+      "cache_write_5m_per_mtok_ndollars": 11587500000,
+      "cache_write_1h_per_mtok_ndollars": 18540000000
+     }
+    },
+    "ceiling": {
+     "basis": "published_retail",
+     "dimensions": {
+      "input_per_mtok_ndollars": 10000000000,
+      "output_per_mtok_ndollars": 50000000000,
+      "cache_read_per_mtok_ndollars": 250000000,
+      "cache_write_5m_per_mtok_ndollars": 12500000000,
+      "cache_write_1h_per_mtok_ndollars": 20000000000
+     }
+    }
+   },
+   "available": true,
+   "coming_soon": false,
+   "capabilities": {
+    "vision": true,
+    "tools": true,
+    "image_input": true,
+    "image_output": false,
+    "image_generation": false,
+    "video_generation": false
+   }
+  }
+ ]
+}

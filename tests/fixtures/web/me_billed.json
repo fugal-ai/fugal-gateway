@@ -1,0 +1,17 @@
+{
+  "_note": "GET /v1/me with FUGAL_GATEWAY_SETTLE_DETAIL=1 (the redesign's schema applied): usage_today reports what the user was billed, as bill_usd and as cost_usd (never the supplier's cost). Otherwise as me.json.",
+  "user_id": "00000000-0000-0000-0000-000000000000",
+  "ledger": true,
+  "credit_usd": 4.25,
+  "usage_today": {
+    "requests": 3,
+    "cost_usd": 0.001298,
+    "bill_usd": 0.001298
+  },
+  "free_tier": {
+    "requests_per_day": 10,
+    "usd_per_day": 0.02,
+    "requests_remaining": 7
+  },
+  "resets": "00:00 UTC"
+}

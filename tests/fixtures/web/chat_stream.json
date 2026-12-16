@@ -1,0 +1,138 @@
+{
+  "_note": "POST /v1/chat/completions, stream true. Each item is one `data: <json>` SSE frame, in order; the stream then ends with `data: [DONE]`. `fugal.stage` is an OBJECT (the event), not a string. Content deltas arrive as the upstream sends them; there may be any number.",
+  "frames": [
+    {
+      "id": "chatcmpl-01JDEXAMPLE0000000000000000",
+      "object": "chat.completion.chunk",
+      "model": "openai/gpt-6.1-sol",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "role": "assistant",
+            "content": ""
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-01JDEXAMPLE0000000000000000",
+      "object": "chat.completion.chunk",
+      "model": "openai/gpt-6.1-sol",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {},
+          "finish_reason": null
+        }
+      ],
+      "fugal": {
+        "stage": {
+          "stage": "route",
+          "model": "openai/gpt-6.1-sol@high",
+          "p_solve": 0.8731,
+          "alternatives": [
+            "xiaomi/mimo-v2.6-flash@none",
+            "anthropic/claude-haiku-4.5@none"
+          ],
+          "scores_are_odds": false
+        }
+      }
+    },
+    {
+      "id": "chatcmpl-01JDEXAMPLE0000000000000000",
+      "object": "chat.completion.chunk",
+      "model": "openai/gpt-6.1-sol",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": "Hel"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-01JDEXAMPLE0000000000000000",
+      "object": "chat.completion.chunk",
+      "model": "openai/gpt-6.1-sol",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": "lo."
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-01JDEXAMPLE0000000000000000",
+      "object": "chat.completion.chunk",
+      "model": "openai/gpt-6.1-sol",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {},
+          "finish_reason": null
+        }
+      ],
+      "fugal": {
+        "stage": {
+          "stage": "worker",
+          "model": "openai/gpt-6.1-sol@high",
+          "cost": 0.000412,
+          "cost_total": 0.000412
+        }
+      }
+    },
+    {
+      "id": "chatcmpl-01JDEXAMPLE0000000000000000",
+      "object": "chat.completion.chunk",
+      "model": "openai/gpt-6.1-sol",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {},
+          "finish_reason": "stop"
+        }
+      ],
+      "fugal": {
+        "meta": {
+          "cost": 0.000412,
+          "charge": 0.000412,
+          "steps": [
+            {
+              "role": "worker",
+              "model": "openai/gpt-6.1-sol@high",
+              "cost": 0.000412
+            }
+          ],
+          "input_tokens": 61,
+          "output_tokens": 148,
+          "worker_model": "openai/gpt-6.1-sol",
+          "p_solve": 0.8731,
+          "ranked": [
+            "openai/gpt-6.1-sol@high",
+            "xiaomi/mimo-v2.6-flash@none",
+            "anthropic/claude-haiku-4.5@none"
+          ],
+          "final_model": "openai/gpt-6.1-sol@high",
+          "verified": false,
+          "escalated": false,
+          "request_id": "01JDEXAMPLE0000000000000000",
+          "supplier": "openrouter",
+          "served_by": "OpenRouter",
+          "upstream_class": null,
+          "route_ref": null,
+          "parity_record": null,
+          "route_ms": 12,
+          "cached_read_tokens": 0,
+          "cached_write_tokens": 0
+        }
+      }
+    }
+  ]
+}

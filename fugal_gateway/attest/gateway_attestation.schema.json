@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fugalai.com/schemas/fugal-gateway-attestation-1.json",
+  "title": "GET /attestation (fugal-gateway-attestation/1), docs/ATTESTATION.md",
+  "type": "object",
+  "required": ["schema", "nonce", "tls", "report_data", "tdx_quote", "dstack", "event_log",
+               "measurements", "build", "router", "suppliers"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "fugal-gateway-attestation/1"},
+    "nonce": {"type": "string", "pattern": "^([0-9a-f]{2}){16,64}$"},
+    "tls": {
+      "type": "object",
+      "required": ["host", "spki_sha256", "cert_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "host": {"type": "string"},
+        "spki_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "cert_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "report_data": {"type": "string", "pattern": "^[0-9a-f]{128}$"},
+    "tdx_quote": {"type": "string", "pattern": "^([0-9a-f]{2})+$"},
+    "dstack": {"type": "string", "pattern": "^([0-9a-f]{2})+$"},
+    "event_log": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["imr", "event_type", "digest", "event", "event_payload"],
+        "additionalProperties": false,
+        "properties": {
+          "imr": {"const": 3},
+          "event_type": {"type": "integer"},
+          "digest": {"type": "string", "pattern": "^[0-9a-f]{96}$"},
+          "event": {"type": "string"},
+          "event_payload": {"type": "string", "pattern": "^([0-9a-f]{2})*$"}
+        }
+      }
+    },
+    "measurements": {
+      "type": "object",
+      "required": ["mrtd", "rtmr0", "rtmr1", "rtmr2", "rtmr3"],
+      "additionalProperties": false,
+      "patternProperties": {"^(mrtd|rtmr[0-3])$": {"type": "string", "pattern": "^[0-9a-f]{96}$"}}
+    },
+    "build": {
+      "type": "object",
+      "required": ["release", "commit", "image", "compose_hash", "app_compose_url"],
+      "additionalProperties": false,
+      "properties": {
+        "release": {"type": ["string", "null"]},
+        "commit": {"type": ["string", "null"]},
+        "image": {"type": ["string", "null"], "pattern": "@sha256:[0-9a-f]{64}$"},
+        "compose_hash": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "app_compose_url": {"type": ["string", "null"]}
+      }
+    },
+    "router": {
+      "type": ["object", "null"],
+      "required": ["head_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "head_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "protocol": {"type": "integer"},
+        "epoch": {"type": "string"},
+        "backbone": {"type": "string"}
+      }
+    },
+    "suppliers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "sealed", "checked_at"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string"},
+          "sealed": {"type": "boolean"},
+          "checked_at": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "mock": {"const": true}
+  }
+}

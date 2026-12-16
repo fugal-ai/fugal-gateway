@@ -1,0 +1,6 @@
+: HAND-WRITTEN to the provider's documented format, NOT captured from a real provider. Written for fugal-gateway M6b; see the M6b report for the fields whose exact behaviour is unsure.
+
+data: {"candidates": [{"content": {"parts": [{"text": "Partial"}], "role": "model"}, "index": 0}], "usageMetadata": {"promptTokenCount": 10, "totalTokenCount": 10}, "modelVersion": "gemini-example-1", "responseId": "handwritten-1"}
+
+data: {"error": {"code": 503, "message": "The model is overloaded.", "status": "UNAVAILABLE"}}
+

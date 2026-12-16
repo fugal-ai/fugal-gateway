@@ -1,0 +1,8 @@
+{
+  "_note": "A 503 when the gateway already serves limits.max_in_flight requests at once (2026-12-07: error.code at_capacity, X-Fugal-Error-Code, Retry-After 2). Nothing was sent, held or charged. Retry after Retry-After.",
+  "error": {
+    "message": "the gateway is at capacity; nothing was sent or charged. Try again after the number of seconds in Retry-After",
+    "type": "service_error",
+    "code": "at_capacity"
+  }
+}

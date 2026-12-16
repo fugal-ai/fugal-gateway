@@ -1,0 +1,40 @@
+# Written by deploy/tdx/subnet_closure.py for the subnet commit in pins.json.
+# Do not edit by hand. One path per line, relative to the fugal-subnet root.
+fugal_subnet/__init__.py
+fugal_subnet/benchmarks/__init__.py
+fugal_subnet/benchmarks/slicer.py
+fugal_subnet/config.py
+fugal_subnet/inference/__init__.py
+fugal_subnet/protocol_schedule.py
+fugal_subnet/routing_protocol.py
+fugal_subnet/scale.py
+fugal_subnet/tee/__init__.py
+fugal_subnet/tee/attestation.py
+fugal_subnet/tee/dstack_client.py
+fugal_subnet/tee/endpoint_reads.py
+fugal_subnet/tee/proof.py
+fugal_subnet/tee/provision.py
+fugal_subnet/tee/roots/google_ek_ak_intermediate_us-central1.der
+fugal_subnet/tee/roots/google_ek_ak_root.der
+fugal_subnet/tee/tpm.py
+fugal_subnet/tee/v4_options.py
+fugal_subnet/tee/verify.py
+fugal_subnet/vendor/__init__.py
+fugal_subnet/vendor/success_contract.py
+# Lazy imports in those files that are NOT in the image (validator paths):
+#   fugal_subnet.chain_proposals (from fugal_subnet.protocol_schedule)
+#   fugal_subnet.chain_reads (from fugal_subnet.protocol_schedule)
+#   fugal_subnet.epoch_plan (from fugal_subnet.tee.verify)
+#   fugal_subnet.exam_v5 (from fugal_subnet.tee.verify)
+#   fugal_subnet.head_eval (from fugal_subnet.tee.verify)
+#   fugal_subnet.head_v2 (from fugal_subnet.tee.verify)
+#   fugal_subnet.inference.mech1 (from fugal_subnet.inference)
+#   fugal_subnet.inference.scoring (from fugal_subnet.inference)
+#   fugal_subnet.menu_publish (from fugal_subnet.protocol_schedule)
+#   fugal_subnet.menu_rules (from fugal_subnet.protocol_schedule)
+#   fugal_subnet.menu_rules (from fugal_subnet.tee.v4_options)
+#   fugal_subnet.menu_state (from fugal_subnet.tee.verify)
+#   fugal_subnet.picks_v4 (from fugal_subnet.tee.verify)
+#   fugal_subnet.reveal_sync (from fugal_subnet.protocol_schedule)
+#   fugal_subnet.tee.td_v4 (from fugal_subnet.tee.v4_options)
+#   fugal_subnet.tee.td_v5 (from fugal_subnet.tee.verify)

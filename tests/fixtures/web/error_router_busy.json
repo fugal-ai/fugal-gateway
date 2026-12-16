@@ -1,0 +1,8 @@
+{
+  "_note": "A 503 when the router queue is full or the wait for it ran out (2026-12-05: error.code router_busy, X-Fugal-Error-Code, and Retry-After in whole seconds: the estimated router time ahead). Retry after Retry-After.",
+  "error": {
+    "message": "the router is busy; try again after the number of seconds in Retry-After",
+    "type": "service_error",
+    "code": "router_busy"
+  }
+}

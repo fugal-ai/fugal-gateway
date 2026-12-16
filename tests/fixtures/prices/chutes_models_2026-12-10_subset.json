@@ -1,0 +1,77 @@
+{
+ "_read": "GET https://llm.chutes.ai/v1/models, 2026-12-10T11:53Z (public, no key); subset: the 6 ids the catalogue routes to, fields used only",
+ "data": [
+  {
+   "id": "google/gemma-4-26B-A4B-it-TEE",
+   "root": "nvidia/Gemma-4-26B-A4B-NVFP4",
+   "owned_by": "sglang",
+   "pricing": {
+    "prompt": 0.0433,
+    "completion": 0.159,
+    "input_cache_read": 0.011691
+   },
+   "quantization": "fp4",
+   "confidential_compute": true,
+   "hugging_face_id": "google/gemma-4-26B-A4B-it"
+  },
+  {
+   "id": "Qwen/Qwen3.8-27B-TEE",
+   "root": "Qwen/Qwen3.8-27B-FP8",
+   "owned_by": "sglang",
+   "pricing": {
+    "prompt": 0.034,
+    "completion": 1.25,
+    "input_cache_read": 0.01632
+   },
+   "quantization": "fp8",
+   "confidential_compute": true
+  },
+  {
+   "id": "Qwen/Qwen4-35B-A3B-TEE",
+   "root": "RadixArk/Qwen4-35B-A3B-NVFP4",
+   "owned_by": "sglang",
+   "pricing": {
+    "prompt": 0.039,
+    "completion": 0.29,
+    "input_cache_read": 0.0029249999999999983
+   },
+   "quantization": "fp4",
+   "confidential_compute": true,
+   "hugging_face_id": "Qwen/Qwen4-35B-A3B"
+  },
+  {
+   "id": "moonshotai/Kimi-K3-TEE",
+   "root": "moonshotai/Kimi-K3",
+   "owned_by": "sglang",
+   "pricing": {
+    "prompt": 1.85,
+    "completion": 9.5,
+    "input_cache_read": 0.14004499999999998
+   },
+   "quantization": "mxfp4",
+   "confidential_compute": true
+  },
+  {
+   "id": "zai-org/GLM-5.3",
+   "root": "zai-org/GLM-5.3",
+   "owned_by": "chutes",
+   "pricing": {
+    "prompt": 1.225,
+    "completion": 3.85,
+    "input_cache_read": 0.245
+   },
+   "confidential_compute": false
+  },
+  {
+   "id": "Qwen/Qwen3.8-Max-0902",
+   "root": "Qwen/Qwen3.8-Max-0902",
+   "owned_by": "chutes",
+   "pricing": {
+    "prompt": 2.0,
+    "completion": 6.0,
+    "input_cache_read": 0.25
+   },
+   "confidential_compute": false
+  }
+ ]
+}

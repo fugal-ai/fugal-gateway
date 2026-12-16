@@ -1,0 +1,60 @@
+{
+ "checked_at": 1797363590,
+ "host": "api.venice.ai",
+ "models": {
+  "e2ee-deepseek-v4-1-flash-1017": {
+   "app_id": "2c0a0c96cb6dbd659bf1446e2f3fce58172ff91b",
+   "base": "8dbfd8fe8bdef1ed5aca189e78f8e143e7c74d79bcbc04c3a38003f3cd0ef191",
+   "checked_at": 1797363590,
+   "compose_hash": "b18b8dbec2fa098184d765e756b9a6d3773e992694ac476dce3610ba4005121e",
+   "gpu_arch": "HOPPER",
+   "gpus": 8,
+   "last_reason": null,
+   "signing_address": "0xfe0071895500a9755c18044948ab4f4e1a7f337e",
+   "signing_key": "040680b097f60f157c2f32904e5e194b905420182335a4e85a0b5270ee7744037fbbf39fd0903c941cb0f2b909d131682056db4b5529b83b048d1e04e7b81b8205",
+   "tee_provider": "near-ai",
+   "verified_at": 1797363590
+  },
+  "e2ee-glm-5-3-flash": {
+   "app_id": null,
+   "base": "8dbfd8fe8bdef1ed5aca189e78f8e143e7c74d79bcbc04c3a38003f3cd0ef191",
+   "checked_at": 1797363590,
+   "compose_hash": null,
+   "gpu_arch": "HOPPER",
+   "gpus": 8,
+   "last_reason": null,
+   "signing_address": "0x3b753b4406613c5e70ae640508632b600424fa0c",
+   "signing_key": "0442d42e51842e50841e08b096b62cdaf52786c7ce0b04577bb476cef327d42d8db9cc9dd35c9738bf7769e2b33d51c0a2d9aa01e85da0507ddb4e875a2b5bdfd1",
+   "tee_provider": "near-ai",
+   "verified_at": 1797363590
+  },
+  "e2ee-qwen3-6-35b-a3b": {
+   "app_id": "2c0a0c96cb6dbd659bf1446e2f3fce58172ff91b",
+   "base": "8dbfd8fe8bdef1ed5aca189e78f8e143e7c74d79bcbc04c3a38003f3cd0ef191",
+   "checked_at": 1797363590,
+   "compose_hash": "e4b83d924284eece9b972d8e18bd88dac4dd529031b00311ef5044eaa60ba8d9",
+   "gpu_arch": "HOPPER",
+   "gpus": 8,
+   "last_reason": null,
+   "signing_address": "0xfdbd7952498b333206f360d71d97a1e0961e8ddf",
+   "signing_key": "046da5019dcc34e836adcf1d542cceee52f223fcd2359425f3b4b7c29bf31f2ecab8c4534912b038b75b0066816adb7680641f931dd67bbaef7a1e510a8e72510d",
+   "tee_provider": "near-ai",
+   "verified_at": 1797363590
+  },
+  "e2ee-qwen3-8-27b": {
+   "app_id": "2c0a0c96cb6dbd659bf1446e2f3fce58172ff91b",
+   "base": "8dbfd8fe8bdef1ed5aca189e78f8e143e7c74d79bcbc04c3a38003f3cd0ef191",
+   "checked_at": 1797363590,
+   "compose_hash": "e4b83d924284eece9b972d8e18bd88dac4dd529031b00311ef5044eaa60ba8d9",
+   "gpu_arch": "HOPPER",
+   "gpus": 8,
+   "last_reason": null,
+   "signing_address": "0x835ab53d20294ef795906dff21ae4c045336aa26",
+   "signing_key": "04db10f54ceab867043a1528a1958f69602499a5518a5dc3f2252259d738322c407b1b9990c7dea6073f7380242ac574b7540a9ae224f51057de8aa2766ecf372a",
+   "tee_provider": "near-ai",
+   "verified_at": 1797363590
+  }
+ },
+ "supplier_id": "venice",
+ "version": 1
+}

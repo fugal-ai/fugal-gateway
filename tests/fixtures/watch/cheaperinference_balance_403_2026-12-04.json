@@ -1,0 +1,9 @@
+{
+ "_note": "Real answer of GET https://api.cheaperinference.com/v1/account/balance (the gateway's key, from the production server, 2026-12-04 16:35:09 UTC): HTTP 403, the key lacks the account:read scope. Unchanged.",
+ "error": {
+  "message": "API key scope required: account:read. Use an API key with the required permission, or ask the key's owner or a workspace admin to enable that permission on the API keys page.",
+  "type": "permission_denied_error",
+  "param": "account:read",
+  "code": "insufficient_scope"
+ }
+}

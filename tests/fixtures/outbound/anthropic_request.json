@@ -1,0 +1,184 @@
+{
+  "_provenance": "HAND-WRITTEN to the provider's documented format, NOT captured from a real provider. Written for fugal-gateway M6b; see the M6b report for the fields whose exact behaviour is unsure.",
+  "internal": {
+    "model": "claude-example-1",
+    "max_tokens": 256,
+    "stream": true,
+    "temperature": 0.3,
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are terse."
+      },
+      {
+        "role": "user",
+        "content": "Weather in Paris and the time there?"
+      },
+      {
+        "role": "assistant",
+        "content": "Let me check.",
+        "tool_calls": [
+          {
+            "id": "toolu_01A",
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "arguments": "{\"city\": \"Paris\"}"
+            }
+          },
+          {
+            "id": "toolu_01B",
+            "type": "function",
+            "function": {
+              "name": "get_time",
+              "arguments": "{\"tz\": \"Europe/Paris\"}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "toolu_01A",
+        "content": "18C, cloudy"
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "toolu_01B",
+        "content": "14:05"
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Thanks. Summarise."
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "get_weather",
+          "description": "Current weather",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ]
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "get_time",
+          "description": "",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "tz": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "tool_choice": "auto"
+  },
+  "expected": {
+    "model": "claude-example-1",
+    "max_tokens": 256,
+    "messages": [
+      {
+        "role": "user",
+        "content": "Weather in Paris and the time there?"
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Let me check."
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_01A",
+            "name": "get_weather",
+            "input": {
+              "city": "Paris"
+            }
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_01B",
+            "name": "get_time",
+            "input": {
+              "tz": "Europe/Paris"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_01A",
+            "content": "18C, cloudy"
+          },
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_01B",
+            "content": "14:05"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": "Thanks. Summarise."
+      }
+    ],
+    "system": "You are terse.",
+    "stream": true,
+    "temperature": 0.3,
+    "tools": [
+      {
+        "name": "get_weather",
+        "description": "Current weather",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ]
+        }
+      },
+      {
+        "name": "get_time",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "tz": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ],
+    "tool_choice": {
+      "type": "auto"
+    }
+  }
+}

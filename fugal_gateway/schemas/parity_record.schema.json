@@ -1,0 +1,238 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "fugal-gateway/parity_record.schema.json",
+  "title": "A recorded same-answers check for one (pinned request, supplier route) pair",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "record_id",
+    "entry_id",
+    "entry_request_sha256",
+    "route",
+    "sample",
+    "pinned",
+    "candidate",
+    "test",
+    "run",
+    "verdict",
+    "signature"
+  ],
+  "properties": {
+    "schema": {
+      "const": "fugal.parity/1"
+    },
+    "record_id": {
+      "type": "string",
+      "minLength": 8
+    },
+    "entry_id": {
+      "type": "string"
+    },
+    "entry_request_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "menu_hash_at_run": {
+      "type": "string"
+    },
+    "protocol": {
+      "type": "integer"
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "route_id",
+        "supplier_class",
+        "upstream_host",
+        "upstream_model"
+      ],
+      "properties": {
+        "route_id": {
+          "type": "string"
+        },
+        "supplier_class": {
+          "enum": [
+            "aggregator",
+            "maker",
+            "cloud",
+            "host",
+            "attested_host",
+            "miner",
+            "reseller",
+            "marketplace"
+          ]
+        },
+        "upstream_host": {
+          "type": "string"
+        },
+        "upstream_model": {
+          "type": "string"
+        },
+        "transform_id": {
+          "type": "string"
+        },
+        "transform_version": {
+          "type": "string"
+        }
+      }
+    },
+    "sample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "set_id",
+        "set_sha256",
+        "n",
+        "grader_id"
+      ],
+      "properties": {
+        "set_id": {
+          "type": "string"
+        },
+        "set_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "grader_id": {
+          "type": "string"
+        }
+      }
+    },
+    "pinned": {
+      "$ref": "#/$defs/arm"
+    },
+    "candidate": {
+      "$ref": "#/$defs/arm"
+    },
+    "test": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "margin_bp",
+        "alpha_bp",
+        "passed"
+      ],
+      "properties": {
+        "kind": {
+          "const": "tost"
+        },
+        "margin_bp": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "alpha_bp": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "statistic": {
+          "type": "string"
+        },
+        "passed": {
+          "type": "boolean"
+        }
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "started_at",
+        "tool_version",
+        "mode"
+      ],
+      "properties": {
+        "started_at": {
+          "type": "string"
+        },
+        "tool_version": {
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "mock",
+            "live"
+          ]
+        },
+        "artifacts_sha256": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "paid_pico": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "approval_ref": {
+          "type": "string"
+        }
+      }
+    },
+    "verdict": {
+      "enum": [
+        "pass",
+        "fail",
+        "mock"
+      ]
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key_id",
+        "ed25519"
+      ],
+      "properties": {
+        "key_id": {
+          "type": "string"
+        },
+        "ed25519": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "arm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "correct",
+        "n",
+        "tokens_in",
+        "tokens_out",
+        "cost_pico"
+      ],
+      "properties": {
+        "correct": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "tokens_in": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tokens_out": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cost_pico": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

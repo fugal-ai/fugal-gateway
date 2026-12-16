@@ -1,0 +1,55 @@
+{
+ "_read": "https://openrouter.ai/api/v1/models (public, no key), read 2026-12-15 16:43 UTC; subset: the two x-ai products sold since production-2026-12-15a, fields id, name, created, context_length, pricing, top_provider",
+ "data": [
+  {
+   "id": "x-ai/grok-4.7",
+   "name": "SpaceXSI: Grok 4.7",
+   "created": 1790007541,
+   "context_length": 500000,
+   "pricing": {
+    "prompt": "0.000002",
+    "completion": "0.000006",
+    "web_search": "0.005",
+    "input_cache_read": "0.0000005",
+    "overrides": [
+     {
+      "min_prompt_tokens": 200000,
+      "prompt": "0.000004",
+      "completion": "0.000012",
+      "input_cache_read": "0.000001"
+     }
+    ]
+   },
+   "top_provider": {
+    "context_length": 500000,
+    "max_completion_tokens": 450000,
+    "is_moderated": false
+   }
+  },
+  {
+   "id": "x-ai/grok-4.3",
+   "name": "SpaceXSI: Grok 4.3",
+   "created": 1777591821,
+   "context_length": 1000000,
+   "pricing": {
+    "prompt": "0.00000125",
+    "completion": "0.0000025",
+    "web_search": "0.005",
+    "input_cache_read": "0.0000002",
+    "overrides": [
+     {
+      "min_prompt_tokens": 200000,
+      "prompt": "0.0000025",
+      "completion": "0.000005",
+      "input_cache_read": "0.0000004"
+     }
+    ]
+   },
+   "top_provider": {
+    "context_length": 1000000,
+    "max_completion_tokens": 900000,
+    "is_moderated": false
+   }
+  }
+ ]
+}

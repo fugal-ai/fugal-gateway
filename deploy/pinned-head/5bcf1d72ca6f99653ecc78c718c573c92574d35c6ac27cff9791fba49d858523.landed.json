@@ -1,0 +1,15 @@
+{
+ "backbone": [
+  "Qwen/Qwen3.5-0.8B",
+  "2fc06364715b967f1860aea9cf38778875588b17"
+ ],
+ "epoch": null,
+ "head_sha256": "5bcf1d72ca6f99653ecc78c718c573c92574d35c6ac27cff9791fba49d858523",
+ "hotkey": null,
+ "lam": 12.0,
+ "landed_at": null,
+ "netuid": null,
+ "profile_id": "75b6b74e42b4b97e4886478d834e7a14a5200f65fbc217c59f99869c32ff4d33",
+ "source": "fugal launch router (not an SN70 champion)",
+ "uid": null
+}

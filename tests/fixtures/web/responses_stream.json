@@ -1,0 +1,247 @@
+{
+  "_note": "POST /v1/responses, stream true. Each item is one `event: <type>` + `data: <json>` SSE frame, in order, sequence_number counting from 0. No [DONE]. The router's route stage rides on response.in_progress as fugal.stage (absent for a named model). The message item opens with the first text; one output_text.delta per supplier delta. This example is a turn with text AND one tool call: a tool call follows the message as its own item (output_item.added, one function_call_arguments.delta carrying the whole arguments text, function_call_arguments.done, output_item.done); a turn with only tool calls has no message item. The stream ends with response.completed (response.incomplete when cut at the output budget) carrying usage and fugal; a failure after the stream opened is response.failed with response.error {code, message, type}. A tool-call turn's final fugal also carries tool_calls (as on the chat wire).",
+  "frames": [
+    {
+      "type": "response.created",
+      "sequence_number": 0,
+      "response": {
+        "id": "resp_01JDEXAMPLE0000000000000000",
+        "object": "response",
+        "created_at": 1797300000,
+        "status": "in_progress",
+        "error": null,
+        "incomplete_details": null,
+        "model": "openai/gpt-6.1-sol",
+        "output": [],
+        "previous_response_id": null,
+        "store": false,
+        "usage": null
+      }
+    },
+    {
+      "type": "response.in_progress",
+      "sequence_number": 1,
+      "response": {
+        "id": "resp_01JDEXAMPLE0000000000000000",
+        "object": "response",
+        "created_at": 1797300000,
+        "status": "in_progress",
+        "error": null,
+        "incomplete_details": null,
+        "model": "openai/gpt-6.1-sol",
+        "output": [],
+        "previous_response_id": null,
+        "store": false,
+        "usage": null
+      },
+      "fugal": {
+        "stage": {
+          "stage": "route",
+          "model": "openai/gpt-6.1-sol@high",
+          "p_solve": 0.8731,
+          "alternatives": [
+            "xiaomi/mimo-v2.6-flash@none",
+            "anthropic/claude-haiku-4.5@none"
+          ],
+          "scores_are_odds": true
+        }
+      }
+    },
+    {
+      "type": "response.output_item.added",
+      "sequence_number": 2,
+      "output_index": 0,
+      "item": {
+        "type": "message",
+        "id": "msg_01JDEXAMPLE0000000000000000",
+        "status": "in_progress",
+        "role": "assistant",
+        "content": []
+      }
+    },
+    {
+      "type": "response.content_part.added",
+      "sequence_number": 3,
+      "item_id": "msg_01JDEXAMPLE0000000000000000",
+      "output_index": 0,
+      "content_index": 0,
+      "part": {
+        "type": "output_text",
+        "text": "",
+        "annotations": []
+      }
+    },
+    {
+      "type": "response.output_text.delta",
+      "sequence_number": 4,
+      "item_id": "msg_01JDEXAMPLE0000000000000000",
+      "output_index": 0,
+      "content_index": 0,
+      "delta": "Hel"
+    },
+    {
+      "type": "response.output_text.delta",
+      "sequence_number": 5,
+      "item_id": "msg_01JDEXAMPLE0000000000000000",
+      "output_index": 0,
+      "content_index": 0,
+      "delta": "lo."
+    },
+    {
+      "type": "response.output_text.done",
+      "sequence_number": 6,
+      "item_id": "msg_01JDEXAMPLE0000000000000000",
+      "output_index": 0,
+      "content_index": 0,
+      "text": "Hello."
+    },
+    {
+      "type": "response.content_part.done",
+      "sequence_number": 7,
+      "item_id": "msg_01JDEXAMPLE0000000000000000",
+      "output_index": 0,
+      "content_index": 0,
+      "part": {
+        "type": "output_text",
+        "text": "Hello.",
+        "annotations": []
+      }
+    },
+    {
+      "type": "response.output_item.done",
+      "sequence_number": 8,
+      "output_index": 0,
+      "item": {
+        "type": "message",
+        "id": "msg_01JDEXAMPLE0000000000000000",
+        "status": "completed",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Hello.",
+            "annotations": []
+          }
+        ]
+      }
+    },
+    {
+      "type": "response.output_item.added",
+      "sequence_number": 9,
+      "output_index": 1,
+      "item": {
+        "type": "function_call",
+        "id": "fc_01JDEXAMPLE0000000000000000_0",
+        "call_id": "call_1",
+        "name": "ls",
+        "arguments": "",
+        "status": "in_progress"
+      }
+    },
+    {
+      "type": "response.function_call_arguments.delta",
+      "sequence_number": 10,
+      "item_id": "fc_01JDEXAMPLE0000000000000000_0",
+      "output_index": 1,
+      "delta": "{\"path\": \"/\"}"
+    },
+    {
+      "type": "response.function_call_arguments.done",
+      "sequence_number": 11,
+      "item_id": "fc_01JDEXAMPLE0000000000000000_0",
+      "output_index": 1,
+      "arguments": "{\"path\": \"/\"}"
+    },
+    {
+      "type": "response.output_item.done",
+      "sequence_number": 12,
+      "output_index": 1,
+      "item": {
+        "type": "function_call",
+        "id": "fc_01JDEXAMPLE0000000000000000_0",
+        "call_id": "call_1",
+        "name": "ls",
+        "arguments": "{\"path\": \"/\"}",
+        "status": "completed"
+      }
+    },
+    {
+      "type": "response.completed",
+      "sequence_number": 13,
+      "response": {
+        "id": "resp_01JDEXAMPLE0000000000000000",
+        "object": "response",
+        "created_at": 1797300000,
+        "status": "completed",
+        "error": null,
+        "incomplete_details": null,
+        "model": "openai/gpt-6.1-sol",
+        "output": [
+          {
+            "type": "message",
+            "id": "msg_01JDEXAMPLE0000000000000000",
+            "status": "completed",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "Hello.",
+                "annotations": []
+              }
+            ]
+          },
+          {
+            "type": "function_call",
+            "id": "fc_01JDEXAMPLE0000000000000000_0",
+            "call_id": "call_1",
+            "name": "ls",
+            "arguments": "{\"path\": \"/\"}",
+            "status": "completed"
+          }
+        ],
+        "previous_response_id": null,
+        "store": false,
+        "usage": {
+          "input_tokens": 61,
+          "input_tokens_details": {
+            "cached_tokens": 0
+          },
+          "output_tokens": 148,
+          "total_tokens": 209
+        },
+        "fugal": {
+          "cost": 0.000412,
+          "charge": 0.000412,
+          "steps": [
+            {
+              "role": "worker",
+              "model": "openai/gpt-6.1-sol@high",
+              "cost": 0.000412
+            }
+          ],
+          "input_tokens": 61,
+          "output_tokens": 148,
+          "cached_read_tokens": 0,
+          "cached_write_tokens": 0,
+          "worker_model": "openai/gpt-6.1-sol",
+          "p_solve": 0.8731,
+          "ranked": [
+            "openai/gpt-6.1-sol@high",
+            "xiaomi/mimo-v2.6-flash@none",
+            "anthropic/claude-haiku-4.5@none"
+          ],
+          "final_model": "openai/gpt-6.1-sol@high",
+          "verified": false,
+          "escalated": false,
+          "request_id": "01JDEXAMPLE0000000000000000",
+          "supplier": "openrouter",
+          "served_by": "OpenRouter",
+          "upstream_class": null,
+          "route_ref": null,
+          "parity_record": null,
+          "route_ms": 12
+        }
+      }
+    }
+  ]
+}

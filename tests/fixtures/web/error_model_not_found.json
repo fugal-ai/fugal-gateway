@@ -1,0 +1,9 @@
+{
+  "_note": "A model id the catalog does not list (2026-12-05: refused by default). error.code model_not_found (also X-Fugal-Error-Code); type invalid_request_error on /v1/chat/completions, not_found_error on /v1/messages. error.suggestion (additive) only when exactly one listed id is obviously meant (a lab prefix left out, a difference in case, an @effort suffix); absent otherwise.",
+  "error": {
+    "message": "the model 'gpt-6.1-sol' does not exist on this gateway: did you mean 'openai/gpt-6.1-sol'? GET /v1/models lists the models it serves; send 'fugal/auto' (or no model) for the router",
+    "type": "invalid_request_error",
+    "code": "model_not_found",
+    "suggestion": "openai/gpt-6.1-sol"
+  }
+}

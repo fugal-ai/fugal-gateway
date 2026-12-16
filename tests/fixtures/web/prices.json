@@ -1,0 +1,284 @@
+{
+  "_note": "GET /v1/prices (docs/WEB_CONTRACT.md), shape since 2026-12-14 (launch gate 11: presets removed). Per model: list (official), price (what a key that allows every supplier pays now), best (DEPRECATED: the same figure in the old shape, until fugal-web reads price), suppliers in the order requests go (id, label, own price, sealed, keeps_nothing, e2ee), and the catalog's capabilities. Top level: key_suppliers, every supplier an API key's list can name, with cheapest_on. Supplier ids are public; never a route id, worker id or hotkey. Values are examples. A model no supplier can serve right now has price and best null and an empty suppliers list. Since 2026-12-15 (additive): each supplier entry and key_suppliers entry carries e2ee (every route end-to-end encrypted to an attested TEE right now), and top-level e2ee.open_models is the site's switch for the open-models card (on only when every DeepSeek, Qwen, Kimi and GLM model on sale is e2ee-only). Since 2026-12-15 (additive, zero retention, opt-in): each supplier entry and key_suppliers entry carries zero_retention (every route of it keeps nothing and is of a class zero retention admits; the opt-in supplier openrouter-zdr, 'OpenRouter (zero retention)', is one); each model row carries zero_retention (zero retention AVAILABLE: some supplier listed for it has it; a key that allows only such suppliers gets it; false for fugal/auto); top-level zero_retention.closed_models_available is the site's switch for 'zero retention is available for every closed model on sale' (Anthropic, OpenAI, Google and xAI closed models), with the suppliers that provide it. Since 2026-12-15 (additive, catalogue 15d): every model carries context: window_tokens and max_output_tokens (the maker's published figures, null where the maker publishes none, with missing saying why), served_window_tokens (where every supplier serves less than the maker's window), max_prompt_tokens (what a customer can actually send: the lower of the maker's input limit and the served window) with prompt_limit (maker or supplier: which one sets it), max_answer_tokens (the most output one answer can have through Fugal), source and read (the maker's page and the date it was read). fugal/auto's figures are null (the picked model's apply). Since 2026-12-15 (seventh entry): price is the TYPICAL charge; beside it, per model and per supplier, price_max (the most at current offers, never above list), price_basis (measured | estimate | list | exact) and price_measured (null, or {requests, window_s, as_of} with measured).",
+  "updated_at": 1797300000,
+  "currency": "USD",
+  "unit": "per_million_tokens",
+  "models": [
+    {
+      "id": "fugal/auto",
+      "maker": "fugal",
+      "list": null,
+      "price": null,
+      "price_max": null,
+      "price_basis": null,
+      "price_measured": null,
+      "best": null,
+      "suppliers": [],
+      "capabilities": [
+        "stream",
+        "tools"
+      ],
+      "note": "priced per answer by the model the router picks",
+      "zero_retention": false,
+      "context": {
+        "window_tokens": null,
+        "max_output_tokens": null,
+        "served_window_tokens": null,
+        "max_prompt_tokens": null,
+        "prompt_limit": null,
+        "max_answer_tokens": null,
+        "source": null,
+        "read": null,
+        "missing": "fugal/auto is the router: each request is answered by the model it picks, so the window and the output limit are that model's (see its row)"
+      }
+    },
+    {
+      "id": "openai/gpt-6-luna",
+      "maker": "openai",
+      "list": {
+        "in": 0.1,
+        "out": 0.5,
+        "cached_in": 0.01,
+        "cache_write": 0.125
+      },
+      "price": {
+        "in": 0.07,
+        "out": 0.35,
+        "cached_in": 0.007,
+        "estimated": false,
+        "price_checked_at": null
+      },
+      "price_max": {
+        "in": 0.07,
+        "out": 0.35,
+        "cached_in": 0.007
+      },
+      "price_basis": "exact",
+      "price_measured": null,
+      "best": {
+        "in": 0.07,
+        "out": 0.35,
+        "supplier_class": "miner",
+        "upstream_class": "maker",
+        "estimated": false,
+        "price_checked_at": null
+      },
+      "suppliers": [
+        {
+          "id": "miner",
+          "label": "Independent operator (TEE)",
+          "price": {
+            "in": 0.07,
+            "out": 0.35,
+            "cached_in": 0.007
+          },
+          "price_max": {
+            "in": 0.07,
+            "out": 0.35,
+            "cached_in": 0.007
+          },
+          "price_basis": "exact",
+          "price_measured": null,
+          "estimated": false,
+          "price_checked_at": null,
+          "sealed": true,
+          "keeps_nothing": false,
+          "e2ee": false,
+          "zero_retention": false
+        },
+        {
+          "id": "openrouter",
+          "label": "OpenRouter",
+          "price": {
+            "in": 0.14,
+            "out": 0.7
+          },
+          "price_max": {
+            "in": 0.14,
+            "out": 0.7
+          },
+          "price_basis": "list",
+          "price_measured": null,
+          "estimated": true,
+          "price_checked_at": null,
+          "sealed": false,
+          "keeps_nothing": false,
+          "e2ee": false,
+          "zero_retention": false
+        },
+        {
+          "id": "openrouter-zdr",
+          "label": "OpenRouter (zero retention)",
+          "price": {
+            "in": 0.07,
+            "out": 0.35,
+            "cached_in": 0.007
+          },
+          "price_max": {
+            "in": 0.07,
+            "out": 0.35,
+            "cached_in": 0.007
+          },
+          "price_basis": "exact",
+          "price_measured": null,
+          "estimated": false,
+          "price_checked_at": null,
+          "sealed": false,
+          "keeps_nothing": true,
+          "e2ee": false,
+          "zero_retention": true
+        }
+      ],
+      "capabilities": [
+        "stream",
+        "tools"
+      ],
+      "e2ee": false,
+      "sealed": false,
+      "paused": null,
+      "zero_retention": true,
+      "context": {
+        "window_tokens": 1050000,
+        "max_output_tokens": 128000,
+        "served_window_tokens": null,
+        "max_prompt_tokens": 922000,
+        "prompt_limit": "maker",
+        "max_answer_tokens": 128000,
+        "source": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+        "read": "2026-12-15",
+        "missing": null
+      }
+    },
+    {
+      "id": "example/no-supplier-now",
+      "maker": "example",
+      "list": {
+        "in": 0.2,
+        "out": 0.6,
+        "cached_in": 0.2,
+        "cache_write": 0.2
+      },
+      "price": null,
+      "price_max": null,
+      "price_basis": null,
+      "price_measured": null,
+      "best": null,
+      "suppliers": [],
+      "capabilities": [
+        "stream"
+      ],
+      "e2ee": false,
+      "sealed": false,
+      "paused": null,
+      "zero_retention": false,
+      "context": {
+        "window_tokens": null,
+        "max_output_tokens": null,
+        "served_window_tokens": null,
+        "max_prompt_tokens": null,
+        "prompt_limit": null,
+        "max_answer_tokens": null,
+        "source": null,
+        "read": null,
+        "missing": "not recorded in the catalogue"
+      }
+    }
+  ],
+  "key_suppliers": [
+    {
+      "id": "miner",
+      "label": "Independent operator (TEE)",
+      "sealed": true,
+      "keeps_nothing": false,
+      "e2ee": false,
+      "models": 1,
+      "cheapest_on": 1,
+      "router": false,
+      "zero_retention": false
+    },
+    {
+      "id": "openrouter",
+      "label": "OpenRouter",
+      "sealed": false,
+      "keeps_nothing": false,
+      "e2ee": false,
+      "models": 1,
+      "cheapest_on": 0,
+      "router": true,
+      "zero_retention": false
+    },
+    {
+      "id": "openrouter-zdr",
+      "label": "OpenRouter (zero retention)",
+      "sealed": false,
+      "keeps_nothing": true,
+      "e2ee": false,
+      "models": 1,
+      "cheapest_on": 0,
+      "router": false,
+      "zero_retention": true
+    }
+  ],
+  "e2ee": {
+    "open_models": {
+      "on": false,
+      "models": [],
+      "paused": [],
+      "off": [],
+      "makers": {
+        "deepseek": {
+          "on": false,
+          "models": 0,
+          "e2ee_models": 0
+        },
+        "qwen": {
+          "on": false,
+          "models": 0,
+          "e2ee_models": 0
+        },
+        "moonshotai": {
+          "on": false,
+          "models": 0,
+          "e2ee_models": 0
+        },
+        "z-ai": {
+          "on": false,
+          "models": 0,
+          "e2ee_models": 0
+        }
+      },
+      "max_attestation_age_s": 900
+    }
+  },
+  "zero_retention": {
+    "closed_models_available": {
+      "on": true,
+      "makers": {
+        "anthropic": {
+          "on": false,
+          "models": 0,
+          "zero_retention_models": 0
+        },
+        "openai": {
+          "on": true,
+          "models": 1,
+          "zero_retention_models": 1
+        },
+        "google": {
+          "on": false,
+          "models": 0,
+          "zero_retention_models": 0
+        },
+        "x-ai": {
+          "on": false,
+          "models": 0,
+          "zero_retention_models": 0
+        }
+      },
+      "not_available": [],
+      "suppliers": [
+        "openrouter-zdr"
+      ]
+    }
+  }
+}

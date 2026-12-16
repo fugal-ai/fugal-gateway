@@ -1,0 +1,35 @@
+# Build (and push) the sealed gateway images in Google Cloud Build, from a tree stage.sh made.
+#
+#     deploy/tdx/stage.sh --out DIR --commit REF --core-src <fugal-core clone> \
+#         --subnet-src <fugal-subnet clone> [--v5-pool FILE]
+#     gcloud builds submit DIR --config deploy/tdx/cloudbuild.yaml --project P \
+#         --substitutions _PUSH_TAG=build1[,_ONLY=tls]
+#
+# The step runs the same rebuild.sh (``--staged``: the bytes stage.sh wrote, nothing fetched
+# from git here) with the BuildKit pinned in pins.json, and pushes to the image names in
+# pins.json under the tag _PUSH_TAG. It prints mode, commit and both digests; run it twice
+# (build1, build2) and compare, as for any two machines. Added for the first test TD
+# (2026-12-15), when no local Docker was available; a release builds the same way in CI.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -euc
+      - |
+        apt-get -qq update >/dev/null && apt-get -qq install -y python3 >/dev/null
+        docker buildx version
+        python3 -I -c 'import json,urllib.request; r=urllib.request.Request("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token", headers={"Metadata-Flavor": "Google"}); print(json.load(urllib.request.urlopen(r))["access_token"])' \
+          | docker login -u oauth2accesstoken --password-stdin https://us-central1-docker.pkg.dev >/dev/null
+        buildkit=$$(python3 -I -c 'import json; print(json.load(open("ctx/gateway/deploy/tdx/pins.json"))["buildkit"])')
+        docker buildx create --name fugal-repro --driver docker-container \
+          --driver-opt "image=$$buildkit" --driver-opt network=cloudbuild >/dev/null
+        only=()
+        if [ -n "${_ONLY}" ]; then only=(--only "${_ONLY}"); fi
+        bash ctx/gateway/deploy/tdx/rebuild.sh --staged . --out /workspace/out --push "${_PUSH_TAG}" "$${only[@]}"
+substitutions:
+  _PUSH_TAG: build1
+  _ONLY: ""
+options:
+  machineType: E2_HIGHCPU_8
+  diskSizeGb: 100
+timeout: 3600s

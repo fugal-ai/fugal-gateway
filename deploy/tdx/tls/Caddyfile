@@ -1,0 +1,69 @@
+# The TLS front of the sealed gateway, once this TD holds its certificate.
+#
+# TLS for api.fugalai.com ends HERE, inside the TD, with a key made inside the TD and kept on
+# its encrypted disk (/var/lib/fugal is dstack's LUKS volume). That is what lets the
+# attestation name the key a customer's connection uses (docs/SEALED_GATEWAY_DESIGN.md
+# section 2). The entry script (fugal-tls) sets the environment this file reads:
+#   FUGAL_TLS_NAME       the public name (compose: api.fugalai.com)
+#   FUGAL_TLS_TD_FQDN    this TD's own name, also on the certificate
+# and copies the certificate lego made to /var/lib/fugal/tls/live/ before loading this file.
+#
+# No access log: request lines carry paths and addresses, and the gateway's own rule is
+# that request records hold ids, sizes, token counts and money only.
+{
+	admin localhost:2019
+	auto_https off
+	persist_config off
+	default_sni {$FUGAL_TLS_NAME}
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://{$FUGAL_TLS_NAME}, https://{$FUGAL_TLS_TD_FQDN} {
+	tls /var/lib/fugal/tls/live/cert.pem /var/lib/fugal/tls/live/key.pem {
+		protocols tls1.2 tls1.3
+	}
+
+	header Strict-Transport-Security "max-age=31536000"
+
+	# The attestation endpoint (build step 5's `attest` container). Not under /v1.
+	handle /attestation {
+		reverse_proxy attest:8445
+	}
+
+	# The state carry-over (docs/SEALED_STATE_CARRYOVER.md): the attest service's
+	# /carryover/* endpoints, behind the operator token, over this TLS instead of the plain
+	# provisioning port. Nothing else of port 8444 (the secrets push) is routed out.
+	handle /carryover/* {
+		reverse_proxy attest:8444
+	}
+
+	# The miner registry ends inside the TD too: a registration carries a node secret.
+	handle /registry/v1/* {
+		reverse_proxy control:8091
+	}
+
+	# Everything else is the gateway: the API, /health, the public files /live/* and
+	# /ledger/* (served by the gateway's own checked reader, fugal_gateway/public_files.py:
+	# no dot files, no symlinks) and the operator view /ops/v1/* (behind its token). Streams
+	# must reach the client as they are written.
+	handle {
+		reverse_proxy gateway:8090 {
+			flush_interval -1
+		}
+	}
+}
+
+:80 {
+	handle /.well-known/fugal/* {
+		root * /var/lib/fugal/tls/public
+		uri strip_prefix /.well-known/fugal
+		header Content-Type "text/plain; charset=utf-8"
+		header Cache-Control "no-store"
+		file_server
+	}
+	handle {
+		redir https://{$FUGAL_TLS_NAME}{uri} 308
+	}
+}

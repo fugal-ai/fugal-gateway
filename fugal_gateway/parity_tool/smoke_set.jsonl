@@ -1,0 +1,8 @@
+{"id": "smoke-01", "prompt": "SMOKE TEST, NOT AN EVALUATION. What is 6 times 7? Reply with the number only.", "grade": {"kind": "exact", "answer": "42"}}
+{"id": "smoke-02", "prompt": "SMOKE TEST, NOT AN EVALUATION. What is the chemical symbol for gold? Reply with the symbol only.", "grade": {"kind": "exact", "answer": "Au"}}
+{"id": "smoke-03", "prompt": "SMOKE TEST, NOT AN EVALUATION. Spell the word 'cat' backwards. Reply with the word only.", "grade": {"kind": "exact", "answer": "tac"}}
+{"id": "smoke-04", "prompt": "SMOKE TEST, NOT AN EVALUATION. How many days are in a leap year? Reply with the number only.", "grade": {"kind": "exact", "answer": ["366", "366 days"]}}
+{"id": "smoke-05", "prompt": "SMOKE TEST, NOT AN EVALUATION. Which of these is a prime number?\nA) 21\nB) 27\nC) 29\nD) 33\nReply with the letter only.", "grade": {"kind": "choice", "answer": "C"}}
+{"id": "smoke-06", "prompt": "SMOKE TEST, NOT AN EVALUATION. Which planet is closest to the Sun?\nA) Venus\nB) Mercury\nC) Mars\nD) Earth\nReply with the letter only.", "grade": {"kind": "choice", "answer": "B"}}
+{"id": "smoke-07", "prompt": "SMOKE TEST, NOT AN EVALUATION. Water at sea level boils at what temperature in Celsius?\nA) 90\nB) 95\nC) 100\nD) 110\nReply with the letter only.", "grade": {"kind": "choice", "answer": "C"}}
+{"id": "smoke-08", "prompt": "SMOKE TEST, NOT AN EVALUATION. What is the opposite of 'north'?\nA) east\nB) west\nC) up\nD) south\nReply with the letter only.", "grade": {"kind": "choice", "answer": "D"}}

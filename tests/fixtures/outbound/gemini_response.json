@@ -1,0 +1,33 @@
+{
+  "_provenance": "HAND-WRITTEN to the provider's documented format, NOT captured from a real provider. Written for fugal-gateway M6b; see the M6b report for the fields whose exact behaviour is unsure.",
+  "candidates": [
+    {
+      "content": {
+        "parts": [
+          {
+            "text": "Checking now."
+          },
+          {
+            "functionCall": {
+              "name": "get_weather",
+              "args": {
+                "city": "Oslo"
+              }
+            }
+          }
+        ],
+        "role": "model"
+      },
+      "index": 0,
+      "finishReason": "STOP"
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 230,
+    "candidatesTokenCount": 17,
+    "totalTokenCount": 247,
+    "cachedContentTokenCount": 200
+  },
+  "modelVersion": "gemini-example-1",
+  "responseId": "handwritten-1"
+}

@@ -1,0 +1,263 @@
+{
+ "/v1/chat/completions history": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"first question\"}, {\"role\": \"assistant\", \"content\": \"first answer\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 32000, \"stream\": true}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/chat/completions plain": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 32000, \"stream\": true}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/chat/completions reasoning_and_stream": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 32000, \"stream\": true}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/chat/completions response_format": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 32000, \"stream\": true}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/chat/completions sampling": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 77, \"stream\": true}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/chat/completions stop": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 32000, \"stream\": true}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/chat/completions system": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\\n\\nSYSTEM-CANARY-91c2 answer in one word.\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 32000, \"stream\": true}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/chat/completions tool_choice_auto": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 32000, \"stream\": true, \"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"get_time\", \"description\": \"Returns the time.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"tz\": {\"type\": \"string\"}}}}}], \"tool_choice\": \"auto\"}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/chat/completions tool_choice_named": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 32000, \"stream\": true, \"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"get_time\", \"description\": \"Returns the time.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"tz\": {\"type\": \"string\"}}}}}], \"tool_choice\": {\"type\": \"function\", \"function\": {\"name\": \"get_time\"}}}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/chat/completions tool_choice_none": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 32000, \"stream\": true, \"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"get_time\", \"description\": \"Returns the time.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"tz\": {\"type\": \"string\"}}}}}], \"tool_choice\": \"none\"}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/chat/completions tool_choice_required": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 32000, \"stream\": true, \"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"get_time\", \"description\": \"Returns the time.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"tz\": {\"type\": \"string\"}}}}}], \"tool_choice\": \"required\"}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/chat/completions tool_choice_without_tools": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 32000, \"stream\": true}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/chat/completions tool_loop": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}, {\"role\": \"assistant\", \"content\": null, \"tool_calls\": [{\"id\": \"call_1\", \"type\": \"function\", \"function\": {\"name\": \"get_time\", \"arguments\": \"{\\\"tz\\\": \\\"UTC\\\"}\"}}]}, {\"role\": \"tool\", \"tool_call_id\": \"call_1\", \"content\": \"12:00\"}], \"max_tokens\": 32000, \"stream\": true, \"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"get_time\", \"description\": \"Returns the time.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"tz\": {\"type\": \"string\"}}}}}]}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/chat/completions tools": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 32000, \"stream\": true, \"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"get_time\", \"description\": \"Returns the time.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"tz\": {\"type\": \"string\"}}}}}]}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/messages effort": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 1024, \"stream\": true}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/messages plain": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 1024, \"stream\": true}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/messages sampling": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 99, \"stream\": true}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/messages stop_sequences": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 1024, \"stream\": true}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/messages stream": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 1024, \"stream\": true}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/messages system_blocks": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\\n\\nSYSTEM-CANARY-91c2 answer in one word.\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 1024, \"stream\": true}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/messages system_string": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\\n\\nSYSTEM-CANARY-91c2 answer in one word.\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 1024, \"stream\": true}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/messages thinking": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 1024, \"stream\": true}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/messages tool_choice_any": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 1024, \"stream\": true, \"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"get_time\", \"description\": \"Returns the time.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"tz\": {\"type\": \"string\"}}}}}]}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/messages tool_choice_auto": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 1024, \"stream\": true, \"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"get_time\", \"description\": \"Returns the time.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"tz\": {\"type\": \"string\"}}}}}]}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/messages tool_choice_no_parallel": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 1024, \"stream\": true, \"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"get_time\", \"description\": \"Returns the time.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"tz\": {\"type\": \"string\"}}}}}]}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/messages tool_choice_none": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 1024, \"stream\": true, \"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"get_time\", \"description\": \"Returns the time.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"tz\": {\"type\": \"string\"}}}}}]}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/messages tool_choice_tool": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 1024, \"stream\": true, \"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"get_time\", \"description\": \"Returns the time.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"tz\": {\"type\": \"string\"}}}}}]}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/messages tool_loop": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}, {\"role\": \"assistant\", \"content\": null, \"tool_calls\": [{\"id\": \"toolu_1\", \"type\": \"function\", \"function\": {\"name\": \"get_time\", \"arguments\": \"{}\"}}]}, {\"role\": \"tool\", \"tool_call_id\": \"toolu_1\", \"content\": \"12:00\"}], \"max_tokens\": 1024, \"stream\": true, \"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"get_time\", \"description\": \"Returns the time.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"tz\": {\"type\": \"string\"}}}}}]}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ },
+ "/v1/messages tools": {
+  "sent": [
+   {
+    "body": "{\"reasoning\": {\"effort\": \"high\"}, \"provider\": {\"order\": [\"openai\"], \"allow_fallbacks\": false}, \"usage\": {\"include\": true}, \"model\": \"openai/gpt-6.1-sol\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Fugal (fake house prompt).\"}, {\"role\": \"user\", \"content\": \"PROMPT-CANARY-7f3a what is the capital of France?\"}], \"max_tokens\": 1024, \"stream\": true, \"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"get_time\", \"description\": \"Returns the time.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"tz\": {\"type\": \"string\"}}}}}]}",
+    "url": "https://openrouter.ai/api/v1/chat/completions"
+   }
+  ],
+  "status": 200
+ }
+}

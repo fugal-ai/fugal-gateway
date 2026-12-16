@@ -1,0 +1,9 @@
+{
+  "_note": "Every 429 (added 2026-12-04, additive to error.json): `code` names the limit that was hit (answers_per_min, too_many_running, auth_rate_limited, auth_busy, address_per_min, router_seconds_per_min, rate_limited; 2026-12-05: too_many_queued_picks, and router_seconds_per_min also on the answer endpoints for fugal/auto) and `limit` is its value. The response carries `Retry-After` (whole seconds) and `X-Fugal-Error-Code` (the same code).",
+  "error": {
+    "message": "rate limit exceeded: this account may start at most 600 answers a minute; retry after the number of seconds in Retry-After",
+    "type": "rate_limit_error",
+    "code": "answers_per_min",
+    "limit": 600
+  }
+}

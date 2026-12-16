@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "fugal-gateway/catalog.schema.json",
+  "title": "Product catalog: what buyers can ask for, its list price, and the static supplier routes",
+  "description": "All amounts are integer picodollars per token. Miner routes are not listed here; they come from the registry. Duplicate ids and price-row hashes are checked by the loader (fugal_gateway.catalog.products), not by this schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "products", "routes"],
+  "properties": {
+    "schema": {"const": "fugal.gateway.catalog/1"},
+    "version": {"type": "string", "minLength": 1, "maxLength": 100},
+    "note": {"type": "string"},
+    "products": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/product"}
+    },
+    "routes": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/route"}
+    },
+    "official_exceptions": {
+      "type": "object",
+      "description": "router-menu models with no official row, each with why (2026-12-06): capped at their menu rates with cache reads at 0. The operator check (/health problems) lists a LIVE menu model that has neither a product, an official row nor an entry here",
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "official_rows": {
+      "type": "array",
+      "description": "official (maker's list) price rows for router-menu models that are not named products (2026-12-06): a router answer's official-price cap and its reservation use one like a product's retail row (billing.pricing.router_cap), combined per class with the menu entry's price, the lower winning. Never listed in /v1/models or /v1/prices, never sold by name. A row must state a cached-input rate (without one, cache reads would be capped at the input rate instead of 0).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["model", "source"],
+        "properties": {
+          "model": {"$ref": "#/$defs/id"},
+          "retail": {"$ref": "#/$defs/price_row"},
+          "input_allowance_tokens": {"type": "integer", "minimum": 1, "description": "tokens this model's provider adds to a request's input (a hidden preamble), as for a named product (2026-12-06): added to a router pick's input bound, upper bound and hold. Set only from a measurement recorded in the repos, cited in source"},
+          "source": {"type": "string", "minLength": 1, "description": "where each rate or allowance was read (file, line, date)"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$"},
+    "caps": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}
+    },
+    "price_row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["row_id", "in_pico", "out_pico", "sha256"],
+      "properties": {
+        "row_id": {"$ref": "#/$defs/id"},
+        "in_pico": {"type": "integer", "minimum": 0},
+        "out_pico": {"type": "integer", "minimum": 0},
+        "cached_in_pico": {"type": "integer", "minimum": 0},
+        "cache_write_pico": {"type": "integer", "minimum": 0, "description": "input written to a prompt cache (Anthropic's 5-minute write, or a maker's only write rate), picodollars per token; absent: written tokens are priced at in_pico (2026-12-05)"},
+        "cache_write_1h_pico": {"type": "integer", "minimum": 0, "description": "input written to a prompt cache with a 1-hour lifetime, picodollars per token; absent: priced as cache_write_pico (2026-12-05)"},
+        "long_context": {"type": "object", "description": "the maker's long-context rates (2026-12-05): above_input_tokens and in_pico, out_pico, cached_in_pico, cache_write_pico, cache_write_1h_pico; they apply to the whole request when its input is above the threshold; covered by the row's sha256"},
+        "windows": {"type": "array", "description": "time-windowed official rates (2026-12-05): each {weekdays (0 = Monday), from, to (HH:MM UTC, end excluded), and rates}; in force during the window, the row's own rates otherwise; covered by the row's sha256"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "product": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"enum": ["auto", "model"]},
+        "retail": {"$ref": "#/$defs/price_row"},
+        "caps": {"$ref": "#/$defs/caps"},
+        "max_output_tokens": {"type": "integer", "minimum": 1},
+        "max_input_tokens": {"type": "integer", "minimum": 1, "description": "a prompt size for a named model whose maker charges more above a size; retail.long_context must start at or below it. Until 2026-12-13 a larger prompt was refused 400; since then it is served at the long-context rates (handlers/answer.py) and this is recorded only (the request log's long_context_estimate, the feed's context_tokens). Since catalogue 15d it is the maker's input limit where every route bills the long-context rates (docs/CONTRACTS.md, 2026-12-15 fifth entry)"},
+        "input_allowance_tokens": {"type": "integer", "minimum": 0, "description": "tokens this model's provider adds on its side to a request's input (a hidden preamble), added to the input bound a miner's reported input is billed up to (default 0). Set only where real data shows it, with input_allowance_note citing the observation and date"},
+        "input_allowance_note": {"type": "string", "description": "where the input_allowance_tokens figure comes from (observation and date)"},
+        "tools_allowance_tokens": {"type": "integer", "minimum": 0, "description": "tokens the maker adds to a request's input when it carries tools (Anthropic's tool-use system prompt), with a margin; added to the input allowance whenever tools are present: the upper bound, the reservation, the miner input bound and the prompt-size check (2026-12-05). Set only from the maker's published table, cited in tools_allowance_note"},
+        "tools_allowance_note": {"type": "string", "description": "where the tools_allowance_tokens figure comes from (source, date, margin)"},
+        "capabilities": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source"],
+          "description": "what this model accepts natively when called at its maker (catalog/capabilities.py); each row cites its source and date",
+          "properties": {
+            "efforts": {"type": "array", "items": {"enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]}, "uniqueItems": true, "description": "the menu effort values the model accepts natively"},
+            "effort_map": {"type": "object", "additionalProperties": {"enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]}, "description": "a documented equivalence: a menu effort the model does not accept, sent as this one"},
+            "tools_need_effort": {"enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max"], "description": "the one reasoning effort the model accepts together with tools"},
+            "thinking": {"enum": ["adaptive", "enabled"], "description": "the thinking mode the model takes (adaptive: no budget)"},
+            "image_tokens": {"type": "integer", "minimum": 1, "description": "the most input tokens one image can cost on this model (default: its maker's documented maximum, carry.IMAGE_TOKENS)"},
+            "refuses_params": {"type": "array", "items": {"enum": ["temperature", "top_p", "top_k", "presence_penalty", "frequency_penalty", "seed", "stop"]}, "uniqueItems": true, "description": "sampling parameters the model refuses at its maker (a request setting one is refused, or not sent to that route)"},
+            "probe": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "max_tokens": {"type": "integer", "minimum": 1, "maximum": 4096},
+                "effort": {"enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]},
+                "timeout_s": {"type": "integer", "minimum": 5, "maximum": 300}
+              }
+            },
+            "source": {"type": "string", "description": "observed or from documentation, with the date"}
+          }
+        },
+        "prompt_caching": {"enum": ["explicit", "automatic"], "description": "how the model's maker caches prompts (2026-12-05): explicit (the buyer marks the prefix with cache_control: Anthropic), automatic (the maker caches repeated prefixes itself). Absent: none recorded; cache_control markers are not forwarded and no caching is claimed. docs/WEB_CONTRACT.md 'Prompt caching'"},
+        "free_tier": {"type": "boolean", "description": "the free tier may ask for this named model (default false: free-tier requests are served by fugal/auto only)"},
+        "e2ee": {"type": "boolean", "description": "served ONLY end-to-end encrypted to an attested TEE (2026-12-15, owner approval; docs/VENICE_E2EE.md): every route is a Venice e2ee-* route, no tools capability, never free_tier, miners cannot offer it, and a request E2EE cannot carry (tools, earlier tool calls, non-text content) is refused 400 before any call"},
+        "context": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["window_tokens", "max_output_tokens", "read"],
+          "description": "the model's context window as its MAKER publishes it (2026-12-15, catalogue step 15d, tools/catalog_2026_12_15_context.py): shown in GET /v1/prices (docs/WEB_CONTRACT.md). Information only: the gateway enforces max_input_tokens and max_output_tokens (the product's own keys), never these. A figure the maker does not publish is null and missing says why; the auto product's figures are always null (the window is the picked model's)",
+          "properties": {
+            "window_tokens": {"type": ["integer", "null"], "minimum": 1, "description": "the maker's context window: total tokens, input and output together"},
+            "max_output_tokens": {"type": ["integer", "null"], "minimum": 1, "description": "the most output tokens one answer may have, as the maker states it (its standard API; not a batch-only or beta extension)"},
+            "input_limit_tokens": {"type": "integer", "minimum": 1, "description": "the most input tokens the maker accepts, only where it states one apart from the window (OpenAI's 'Maximum input tokens'); absent: the window bounds the input"},
+            "source": {"type": "string", "pattern": "^https://", "description": "the maker's own page the figures were read from; required when any figure is set"},
+            "read": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "the date (UTC) the source was read"},
+            "served_window_tokens": {"type": "integer", "minimum": 1, "description": "the most context (input and output together) the product's suppliers serve, only where every route serves less than the maker's window (Venice's e2ee-qwen3-6-35b-a3b: 32,000); with served_note"},
+            "served_note": {"type": "string", "minLength": 1, "description": "which supplier, model and list the served window was read from, and when; required with served_window_tokens"},
+            "missing": {"type": "string", "minLength": 1, "description": "why a figure is null (what was looked for, where); required when either figure is null, refused when both are set"},
+            "note": {"type": "string", "description": "anything a reader needs to read the figures right (e.g. a dearer tier above a prompt size)"}
+          }
+        }
+      },
+      "if": {"properties": {"kind": {"const": "auto"}}},
+      "then": {"not": {"required": ["retail"]}},
+      "else": {"required": ["retail"]}
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["route_id", "supplier_id", "class", "product_id", "upstream_model", "cost_source"],
+      "properties": {
+        "route_id": {"$ref": "#/$defs/id"},
+        "supplier_id": {"$ref": "#/$defs/id"},
+        "class": {"enum": ["aggregator", "maker", "cloud", "host", "attested_host", "reseller", "marketplace"]},
+        "product_id": {"$ref": "#/$defs/id"},
+        "upstream_model": {"type": "string", "minLength": 1, "maxLength": 200},
+        "cost_source": {"enum": ["reported", "priced"]},
+        "price": {"$ref": "#/$defs/price_row"},
+        "shown_price": {"$ref": "#/$defs/price_row", "description": "optional: the figure the public price feed (/v1/prices) shows for this route when it is not the ordering estimate in price (SayGM: its highest current offer, while price holds its floor, what a call is usually billed). Selection, reservation and billing never read it. Needs price; never above list"},
+        "caps": {"$ref": "#/$defs/caps"},
+        "pinned": {"type": "boolean"},
+        "zdr_endpoints": {"type": "boolean", "description": "aggregator routes only. On OpenRouter (2026-12-05): a zero-retention route; every request it serves is sent with OpenRouter's zero-data-retention restriction (provider.zdr true and provider.data_collection deny, plus zdr_providers as provider.only), built into the request itself, and it serves the Zero retention preset only. On any other aggregator (Venice, 2026-12-10): nothing is added to the request; the route is marked zero-retention on the supplier's published policy alone (Venice: models it marks private), which the gateway cannot inspect, and it serves every preset its class admits, Zero retention included. docs/CONTRACTS.md 3b"},
+        "zdr_providers": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$"}, "uniqueItems": true, "description": "a zero-retention route's allow-list of the aggregator's upstream providers (slugs), sent as provider.only on every call (2026-12-05; suppliers/zdr_watch.py)"},
+        "subsidized": {"type": "boolean", "description": "the route's price row may be above its product's retail row (2026-12-15, owner approval): the buyer is billed at most retail and the house pays the difference (cost minus charge) within the gateway's daily subsidy allowance (FUGAL_GATEWAY_SUBSIDY_DAILY_USD); once it is used up the route is not offered until 00:00 UTC. Only a priced route that IS above retail on some rate may carry it, and only with subsidy_note"},
+        "subsidy_note": {"type": "string", "minLength": 1, "description": "who approved the subsidy, when, and why; required with subsidized, refused without it"}
+      },
+      "if": {"properties": {"cost_source": {"const": "priced"}}},
+      "then": {"required": ["price"]}
+    }
+  }
+}

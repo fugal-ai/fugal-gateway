@@ -1,0 +1,888 @@
+{
+ "_note": "Real answer of GET https://api.cheaperinference.com/v1/models?zdr=true (the gateway's key, sent from the production server through curl's header-from-stdin), read 2026-12-04 16:34:58 UTC. Trimmed to the catalog's Cheaper Inference models plus kimi-k3.1-pro; per entry the long pricing.scopes and supported_parameters arrays were dropped, nothing else changed. pricing.input_per_million / output_per_million are decimal strings in USD per million tokens; in the ?zdr=true view the top-level rates are the zero-retention schedule (pricing.zero_data_retention true, default_scope.zdr true). No key or account identifier is in the answer.",
+ "object": "list",
+ "pricing_version": "sha256:be87ff0945e57c1dee262327b95f2ec21d93ae29db424c9c0be00281ec37cfc4",
+ "pricing_checked_at": "2026-12-04T16:31:26.355Z",
+ "pricing_updated_at": "2026-12-04T16:31:26.355Z",
+ "data": [
+  {
+   "id": "claude-haiku-5.5",
+   "context_length": 1000000,
+   "max_output_tokens": 128000,
+   "object": "model",
+   "owned_by": "Anthropic",
+   "provider": "Anthropic",
+   "type": "text",
+   "endpoint": "/v1/chat/completions",
+   "supported_endpoints": [
+    "/v1/chat/completions",
+    "/v1/responses",
+    "/v1/messages"
+   ],
+   "capabilities": {
+    "vision": true,
+    "video": false,
+    "reasoning": true,
+    "streaming": true,
+    "image_generation": false,
+    "image_edit": false
+   },
+   "features": [
+    "image-input",
+    "file-input",
+    "reasoning",
+    "tool-use",
+    "structured-output",
+    "web-search",
+    "explicit-caching",
+    "context-128k",
+    "context-1m"
+   ],
+   "is_free": false,
+   "available_until": null,
+   "pricing": {
+    "currency": "USD",
+    "input_per_million": "0.075000",
+    "cache_read_input_per_million": "0.007500000000000000000000",
+    "cache_write_input_per_million": "0.093750000000000000000000",
+    "output_per_million": "0.375000",
+    "image_output_per_million": null,
+    "media_input_unit_price": null,
+    "media_unit_price": null,
+    "media_unit": null,
+    "resolution_prices": {},
+    "reference_resolution_prices": {},
+    "image_pricing_unit": "token",
+    "discount_percent": "25.00",
+    "input_token_price_threshold": 100000,
+    "above_threshold": {
+     "input_token_price_threshold": 100000,
+     "applies_when": "prompt_tokens_above_threshold",
+     "input_per_million": "0.375000",
+     "cache_read_input_per_million": "0.037500",
+     "cache_write_input_per_million": "0.468750",
+     "output_per_million": "1.875000",
+     "list_input_per_million": "0.500000",
+     "list_cache_read_input_per_million": "0.050000",
+     "list_cache_write_input_per_million": "0.625000",
+     "list_output_per_million": "2.500000"
+    },
+    "source": "catalog",
+    "list_input_per_million": "0.100000",
+    "list_output_per_million": "0.500000",
+    "zero_data_retention": true,
+    "zero_data_retention_route": "rail_only",
+    "default_scope": {
+     "zdr": true,
+     "model": "claude-haiku-5.5",
+     "region": null,
+     "protocol": "chat_completions",
+     "serviceTier": "standard",
+     "pricingVariant": "default"
+    }
+   },
+   "quantizations": [
+    "unknown"
+   ]
+  },
+  {
+   "id": "claude-opus-5.5",
+   "context_length": 1000000,
+   "max_output_tokens": 128000,
+   "object": "model",
+   "owned_by": "Anthropic",
+   "provider": "Anthropic",
+   "type": "text",
+   "endpoint": "/v1/chat/completions",
+   "supported_endpoints": [
+    "/v1/chat/completions",
+    "/v1/responses",
+    "/v1/messages"
+   ],
+   "capabilities": {
+    "vision": true,
+    "video": false,
+    "reasoning": true,
+    "streaming": true,
+    "image_generation": false,
+    "image_edit": false
+   },
+   "features": [
+    "image-input",
+    "file-input",
+    "reasoning",
+    "tool-use",
+    "structured-output",
+    "web-search",
+    "explicit-caching",
+    "context-128k",
+    "context-1m"
+   ],
+   "is_free": false,
+   "available_until": null,
+   "pricing": {
+    "currency": "USD",
+    "input_per_million": "3.243098",
+    "cache_read_input_per_million": "0.162154902000000000000000",
+    "cache_write_input_per_million": "4.053872550000000000000000",
+    "output_per_million": "16.215490",
+    "image_output_per_million": null,
+    "media_input_unit_price": null,
+    "media_unit_price": null,
+    "media_unit": null,
+    "resolution_prices": {},
+    "reference_resolution_prices": {},
+    "image_pricing_unit": "token",
+    "discount_percent": "18.92",
+    "input_token_price_threshold": null,
+    "above_threshold": null,
+    "source": "catalog",
+    "list_input_per_million": "4.000000",
+    "list_output_per_million": "20.000000",
+    "zero_data_retention": true,
+    "zero_data_retention_route": "rail_only",
+    "default_scope": {
+     "zdr": true,
+     "model": "claude-opus-5.5",
+     "region": null,
+     "protocol": "chat_completions",
+     "serviceTier": "standard",
+     "pricingVariant": "default"
+    }
+   },
+   "quantizations": [
+    "unknown"
+   ]
+  },
+  {
+   "id": "claude-sonnet-5.5",
+   "context_length": 1000000,
+   "max_output_tokens": 128000,
+   "object": "model",
+   "owned_by": "Anthropic",
+   "provider": "Anthropic",
+   "type": "text",
+   "endpoint": "/v1/chat/completions",
+   "supported_endpoints": [
+    "/v1/chat/completions",
+    "/v1/responses",
+    "/v1/messages"
+   ],
+   "capabilities": {
+    "vision": true,
+    "video": false,
+    "reasoning": true,
+    "streaming": true,
+    "image_generation": false,
+    "image_edit": false
+   },
+   "features": [
+    "image-input",
+    "file-input",
+    "reasoning",
+    "tool-use",
+    "structured-output",
+    "web-search",
+    "explicit-caching",
+    "context-128k",
+    "context-1m"
+   ],
+   "is_free": false,
+   "available_until": null,
+   "pricing": {
+    "currency": "USD",
+    "input_per_million": "1.667337",
+    "cache_read_input_per_million": "0.083366855000000000000000",
+    "cache_write_input_per_million": "2.084171375000000000000000",
+    "output_per_million": "8.336685",
+    "image_output_per_million": null,
+    "media_input_unit_price": null,
+    "media_unit_price": null,
+    "media_unit": null,
+    "resolution_prices": {},
+    "reference_resolution_prices": {},
+    "image_pricing_unit": "token",
+    "discount_percent": "16.63",
+    "input_token_price_threshold": null,
+    "above_threshold": null,
+    "source": "catalog",
+    "list_input_per_million": "2.000000",
+    "list_output_per_million": "10.000000",
+    "zero_data_retention": true,
+    "zero_data_retention_route": "rail_only",
+    "default_scope": {
+     "zdr": true,
+     "model": "claude-sonnet-5.5",
+     "region": null,
+     "protocol": "chat_completions",
+     "serviceTier": "standard",
+     "pricingVariant": "default"
+    }
+   },
+   "quantizations": [
+    "unknown"
+   ]
+  },
+  {
+   "id": "gemini-4-hydrogen",
+   "context_length": 1048576,
+   "max_output_tokens": 1000000,
+   "object": "model",
+   "owned_by": "Google",
+   "provider": "Google",
+   "type": "text",
+   "endpoint": "/v1/chat/completions",
+   "supported_endpoints": [
+    "/v1/chat/completions",
+    "/v1/responses",
+    "/v1/messages"
+   ],
+   "capabilities": {
+    "vision": true,
+    "video": true,
+    "reasoning": true,
+    "streaming": true,
+    "image_generation": false,
+    "image_edit": false
+   },
+   "features": [
+    "image-input",
+    "file-input",
+    "audio-input",
+    "video-input",
+    "reasoning",
+    "tool-use",
+    "structured-output",
+    "web-search",
+    "implicit-caching",
+    "context-128k",
+    "context-1m"
+   ],
+   "is_free": false,
+   "available_until": null,
+   "pricing": {
+    "currency": "USD",
+    "input_per_million": "1.275000",
+    "cache_read_input_per_million": "0.063750000000000000000000",
+    "cache_write_input_per_million": "1.275000000000000000000000",
+    "output_per_million": "6.375000",
+    "image_output_per_million": null,
+    "media_input_unit_price": null,
+    "media_unit_price": null,
+    "media_unit": null,
+    "resolution_prices": {},
+    "reference_resolution_prices": {},
+    "image_pricing_unit": "token",
+    "discount_percent": "15.00",
+    "input_token_price_threshold": null,
+    "above_threshold": null,
+    "source": "catalog",
+    "list_input_per_million": "1.500000",
+    "list_output_per_million": "7.500000",
+    "zero_data_retention": true,
+    "zero_data_retention_route": "rail_only",
+    "default_scope": {
+     "zdr": true,
+     "model": "gemini-4-hydrogen",
+     "region": null,
+     "protocol": "chat_completions",
+     "serviceTier": "standard",
+     "pricingVariant": "default"
+    }
+   },
+   "quantizations": [
+    "unknown"
+   ]
+  },
+  {
+   "id": "gpt-4o-mini",
+   "context_length": 128000,
+   "max_output_tokens": 16384,
+   "object": "model",
+   "owned_by": "OpenAI",
+   "provider": "OpenAI",
+   "type": "text",
+   "endpoint": "/v1/chat/completions",
+   "supported_endpoints": [
+    "/v1/chat/completions",
+    "/v1/responses",
+    "/v1/messages"
+   ],
+   "capabilities": {
+    "vision": true,
+    "video": false,
+    "reasoning": false,
+    "streaming": true,
+    "image_generation": false,
+    "image_edit": false
+   },
+   "features": [
+    "image-input",
+    "file-input",
+    "tool-use",
+    "structured-output",
+    "web-search",
+    "implicit-caching",
+    "context-128k"
+   ],
+   "is_free": false,
+   "available_until": null,
+   "pricing": {
+    "currency": "USD",
+    "input_per_million": "0.112500",
+    "cache_read_input_per_million": "0.056250000000000000000000",
+    "cache_write_input_per_million": "0.112500000000000000000000",
+    "output_per_million": "0.450000",
+    "image_output_per_million": null,
+    "media_input_unit_price": null,
+    "media_unit_price": null,
+    "media_unit": null,
+    "resolution_prices": {},
+    "reference_resolution_prices": {},
+    "image_pricing_unit": "token",
+    "discount_percent": "25.00",
+    "input_token_price_threshold": null,
+    "above_threshold": null,
+    "source": "catalog",
+    "list_input_per_million": "0.150000",
+    "list_output_per_million": "0.600000",
+    "zero_data_retention": true,
+    "zero_data_retention_route": "rail_only",
+    "default_scope": {
+     "zdr": true,
+     "model": "gpt-4o-mini",
+     "region": null,
+     "protocol": "chat_completions",
+     "serviceTier": "standard",
+     "pricingVariant": "default"
+    }
+   },
+   "quantizations": [
+    "unknown"
+   ]
+  },
+  {
+   "id": "gpt-6-luna",
+   "context_length": 1050000,
+   "max_output_tokens": 128000,
+   "object": "model",
+   "owned_by": "OpenAI",
+   "provider": "OpenAI",
+   "type": "text",
+   "endpoint": "/v1/chat/completions",
+   "supported_endpoints": [
+    "/v1/chat/completions",
+    "/v1/responses",
+    "/v1/messages"
+   ],
+   "capabilities": {
+    "vision": true,
+    "video": false,
+    "reasoning": true,
+    "streaming": true,
+    "image_generation": false,
+    "image_edit": false
+   },
+   "features": [
+    "image-input",
+    "file-input",
+    "reasoning",
+    "tool-use",
+    "structured-output",
+    "web-search",
+    "implicit-caching",
+    "explicit-caching",
+    "context-128k",
+    "context-1m"
+   ],
+   "is_free": false,
+   "available_until": null,
+   "pricing": {
+    "currency": "USD",
+    "input_per_million": "0.075000",
+    "cache_read_input_per_million": "0.007500000000000000000000",
+    "cache_write_input_per_million": "0.093750000000000000000000",
+    "output_per_million": "0.375000",
+    "image_output_per_million": null,
+    "media_input_unit_price": null,
+    "media_unit_price": null,
+    "media_unit": null,
+    "resolution_prices": {},
+    "reference_resolution_prices": {},
+    "image_pricing_unit": "token",
+    "discount_percent": "25.00",
+    "input_token_price_threshold": 272000,
+    "above_threshold": {
+     "input_token_price_threshold": 272000,
+     "applies_when": "prompt_tokens_above_threshold",
+     "input_per_million": "0.150000",
+     "cache_read_input_per_million": "0.015000",
+     "cache_write_input_per_million": "0.187500",
+     "output_per_million": "0.562500",
+     "list_input_per_million": "0.200000",
+     "list_cache_read_input_per_million": "0.020000",
+     "list_cache_write_input_per_million": "0.250000",
+     "list_output_per_million": "0.750000"
+    },
+    "source": "catalog",
+    "list_input_per_million": "0.100000",
+    "list_output_per_million": "0.500000",
+    "zero_data_retention": true,
+    "zero_data_retention_route": "rail_only",
+    "default_scope": {
+     "zdr": true,
+     "model": "gpt-6-luna",
+     "region": null,
+     "protocol": "chat_completions",
+     "serviceTier": "standard",
+     "pricingVariant": "default"
+    }
+   },
+   "quantizations": [
+    "unknown"
+   ]
+  },
+  {
+   "id": "gpt-6.1-sol",
+   "context_length": 1050000,
+   "max_output_tokens": 128000,
+   "object": "model",
+   "owned_by": "OpenAI",
+   "provider": "OpenAI",
+   "type": "text",
+   "endpoint": "/v1/chat/completions",
+   "supported_endpoints": [
+    "/v1/chat/completions",
+    "/v1/responses",
+    "/v1/messages"
+   ],
+   "capabilities": {
+    "vision": true,
+    "video": false,
+    "reasoning": true,
+    "streaming": true,
+    "image_generation": false,
+    "image_edit": false
+   },
+   "features": [
+    "image-input",
+    "file-input",
+    "reasoning",
+    "tool-use",
+    "structured-output",
+    "web-search",
+    "implicit-caching",
+    "explicit-caching",
+    "context-128k",
+    "context-1m"
+   ],
+   "is_free": false,
+   "available_until": null,
+   "pricing": {
+    "currency": "USD",
+    "input_per_million": "1.500000",
+    "cache_read_input_per_million": "0.075000000000000000000000",
+    "cache_write_input_per_million": "1.875000000000000000000000",
+    "output_per_million": "7.500000",
+    "image_output_per_million": null,
+    "media_input_unit_price": null,
+    "media_unit_price": null,
+    "media_unit": null,
+    "resolution_prices": {},
+    "reference_resolution_prices": {},
+    "image_pricing_unit": "token",
+    "discount_percent": "25.00",
+    "input_token_price_threshold": 272000,
+    "above_threshold": {
+     "input_token_price_threshold": 272000,
+     "applies_when": "prompt_tokens_above_threshold",
+     "input_per_million": "3.000000",
+     "cache_read_input_per_million": "0.150000",
+     "cache_write_input_per_million": "3.750000",
+     "output_per_million": "11.250000",
+     "list_input_per_million": "4.000000",
+     "list_cache_read_input_per_million": "0.200000",
+     "list_cache_write_input_per_million": "5.000000",
+     "list_output_per_million": "15.000000"
+    },
+    "source": "catalog",
+    "list_input_per_million": "2.000000",
+    "list_output_per_million": "10.000000",
+    "zero_data_retention": true,
+    "zero_data_retention_route": "rail_only",
+    "default_scope": {
+     "zdr": true,
+     "model": "gpt-6.1-sol",
+     "region": null,
+     "protocol": "chat_completions",
+     "serviceTier": "standard",
+     "pricingVariant": "default"
+    }
+   },
+   "quantizations": [
+    "unknown"
+   ]
+  },
+  {
+   "id": "gpt-6.1-terra",
+   "context_length": 1050000,
+   "max_output_tokens": 128000,
+   "object": "model",
+   "owned_by": "OpenAI",
+   "provider": "OpenAI",
+   "type": "text",
+   "endpoint": "/v1/chat/completions",
+   "supported_endpoints": [
+    "/v1/chat/completions",
+    "/v1/responses",
+    "/v1/messages"
+   ],
+   "capabilities": {
+    "vision": true,
+    "video": false,
+    "reasoning": true,
+    "streaming": true,
+    "image_generation": false,
+    "image_edit": false
+   },
+   "features": [
+    "image-input",
+    "file-input",
+    "reasoning",
+    "tool-use",
+    "structured-output",
+    "web-search",
+    "implicit-caching",
+    "explicit-caching",
+    "context-128k",
+    "context-1m"
+   ],
+   "is_free": false,
+   "available_until": null,
+   "pricing": {
+    "currency": "USD",
+    "input_per_million": "0.750000",
+    "cache_read_input_per_million": "0.037500000000000000000000",
+    "cache_write_input_per_million": "0.937500000000000000000000",
+    "output_per_million": "3.750000",
+    "image_output_per_million": null,
+    "media_input_unit_price": null,
+    "media_unit_price": null,
+    "media_unit": null,
+    "resolution_prices": {},
+    "reference_resolution_prices": {},
+    "image_pricing_unit": "token",
+    "discount_percent": "25.00",
+    "input_token_price_threshold": 272000,
+    "above_threshold": {
+     "input_token_price_threshold": 272000,
+     "applies_when": "prompt_tokens_above_threshold",
+     "input_per_million": "1.500000",
+     "cache_read_input_per_million": "0.075000",
+     "cache_write_input_per_million": "1.875000",
+     "output_per_million": "5.625000",
+     "list_input_per_million": "2.000000",
+     "list_cache_read_input_per_million": "0.100000",
+     "list_cache_write_input_per_million": "2.500000",
+     "list_output_per_million": "7.500000"
+    },
+    "source": "catalog",
+    "list_input_per_million": "1.000000",
+    "list_output_per_million": "5.000000",
+    "zero_data_retention": true,
+    "zero_data_retention_route": "rail_only",
+    "default_scope": {
+     "zdr": true,
+     "model": "gpt-6.1-terra",
+     "region": null,
+     "protocol": "chat_completions",
+     "serviceTier": "standard",
+     "pricingVariant": "default"
+    }
+   },
+   "quantizations": [
+    "unknown"
+   ]
+  },
+  {
+   "id": "gpt-6.2-astra",
+   "context_length": 1050000,
+   "max_output_tokens": 128000,
+   "object": "model",
+   "owned_by": "OpenAI",
+   "provider": "OpenAI",
+   "type": "text",
+   "endpoint": "/v1/chat/completions",
+   "supported_endpoints": [
+    "/v1/chat/completions",
+    "/v1/responses",
+    "/v1/messages"
+   ],
+   "capabilities": {
+    "vision": true,
+    "video": false,
+    "reasoning": true,
+    "streaming": true,
+    "image_generation": false,
+    "image_edit": false
+   },
+   "features": [
+    "image-input",
+    "file-input",
+    "reasoning",
+    "tool-use",
+    "structured-output",
+    "web-search",
+    "implicit-caching",
+    "explicit-caching",
+    "context-128k",
+    "context-1m"
+   ],
+   "is_free": false,
+   "available_until": null,
+   "pricing": {
+    "currency": "USD",
+    "input_per_million": "6.158519",
+    "cache_read_input_per_million": "0.307925940000000000000000",
+    "cache_write_input_per_million": "7.698148500000000000000000",
+    "output_per_million": "30.792594",
+    "image_output_per_million": null,
+    "media_input_unit_price": null,
+    "media_unit_price": null,
+    "media_unit": null,
+    "resolution_prices": {},
+    "reference_resolution_prices": {},
+    "image_pricing_unit": "token",
+    "discount_percent": "23.02",
+    "input_token_price_threshold": null,
+    "above_threshold": null,
+    "source": "catalog",
+    "list_input_per_million": "8.000000",
+    "list_output_per_million": "40.000000",
+    "zero_data_retention": true,
+    "zero_data_retention_route": "rail_only",
+    "default_scope": {
+     "zdr": true,
+     "model": "gpt-6.2-astra",
+     "region": null,
+     "protocol": "chat_completions",
+     "serviceTier": "standard",
+     "pricingVariant": "default"
+    }
+   },
+   "quantizations": [
+    "unknown"
+   ]
+  },
+  {
+   "id": "gpt-6.2-sol",
+   "context_length": 1050000,
+   "max_output_tokens": 128000,
+   "object": "model",
+   "owned_by": "OpenAI",
+   "provider": "OpenAI",
+   "type": "text",
+   "endpoint": "/v1/chat/completions",
+   "supported_endpoints": [
+    "/v1/chat/completions",
+    "/v1/responses",
+    "/v1/messages"
+   ],
+   "capabilities": {
+    "vision": true,
+    "video": false,
+    "reasoning": true,
+    "streaming": true,
+    "image_generation": false,
+    "image_edit": false
+   },
+   "features": [
+    "image-input",
+    "file-input",
+    "reasoning",
+    "tool-use",
+    "structured-output",
+    "web-search",
+    "implicit-caching",
+    "explicit-caching",
+    "context-128k",
+    "context-1m"
+   ],
+   "is_free": false,
+   "available_until": null,
+   "pricing": {
+    "currency": "USD",
+    "input_per_million": "1.500000",
+    "cache_read_input_per_million": "0.075000000000000000000000",
+    "cache_write_input_per_million": "1.875000000000000000000000",
+    "output_per_million": "7.500000",
+    "image_output_per_million": null,
+    "media_input_unit_price": null,
+    "media_unit_price": null,
+    "media_unit": null,
+    "resolution_prices": {},
+    "reference_resolution_prices": {},
+    "image_pricing_unit": "token",
+    "discount_percent": "25.00",
+    "input_token_price_threshold": null,
+    "above_threshold": null,
+    "source": "catalog",
+    "list_input_per_million": "2.000000",
+    "list_output_per_million": "10.000000",
+    "zero_data_retention": true,
+    "zero_data_retention_route": "rail_only",
+    "default_scope": {
+     "zdr": true,
+     "model": "gpt-6.2-sol",
+     "region": null,
+     "protocol": "chat_completions",
+     "serviceTier": "standard",
+     "pricingVariant": "default"
+    }
+   },
+   "quantizations": [
+    "unknown"
+   ]
+  },
+  {
+   "id": "kimi-k3.1-pro",
+   "context_length": 1048576,
+   "max_output_tokens": 1048576,
+   "object": "model",
+   "owned_by": "Moonshot AI",
+   "provider": "Moonshot AI",
+   "type": "text",
+   "endpoint": "/v1/chat/completions",
+   "supported_endpoints": [
+    "/v1/chat/completions",
+    "/v1/responses",
+    "/v1/messages"
+   ],
+   "capabilities": {
+    "vision": true,
+    "video": true,
+    "reasoning": true,
+    "streaming": true,
+    "image_generation": false,
+    "image_edit": false
+   },
+   "features": [
+    "image-input",
+    "video-input",
+    "reasoning",
+    "tool-use",
+    "structured-output",
+    "implicit-caching",
+    "context-128k",
+    "context-1m"
+   ],
+   "is_free": false,
+   "available_until": null,
+   "pricing": {
+    "currency": "USD",
+    "input_per_million": "1.700000",
+    "cache_read_input_per_million": "0.170000000000000000000000",
+    "cache_write_input_per_million": "1.700000000000000000000000",
+    "output_per_million": "8.500000",
+    "image_output_per_million": null,
+    "media_input_unit_price": null,
+    "media_unit_price": null,
+    "media_unit": null,
+    "resolution_prices": {},
+    "reference_resolution_prices": {},
+    "image_pricing_unit": "token",
+    "discount_percent": "15.00",
+    "input_token_price_threshold": null,
+    "above_threshold": null,
+    "source": "catalog",
+    "list_input_per_million": "2.000000",
+    "list_output_per_million": "10.000000",
+    "zero_data_retention": true,
+    "zero_data_retention_route": "discounted",
+    "default_scope": {
+     "zdr": true,
+     "model": "kimi-k3.1-pro",
+     "region": null,
+     "protocol": "chat_completions",
+     "serviceTier": "standard",
+     "pricingVariant": "default"
+    }
+   },
+   "quantizations": [
+    "unknown",
+    "fp4"
+   ]
+  },
+  {
+   "id": "gemini-3.5-flash-lite",
+   "context_length": 1000000,
+   "max_output_tokens": 65536,
+   "object": "model",
+   "owned_by": "Google",
+   "provider": "Google",
+   "type": "text",
+   "endpoint": "/v1/chat/completions",
+   "supported_endpoints": [
+    "/v1/chat/completions",
+    "/v1/responses",
+    "/v1/messages"
+   ],
+   "capabilities": {
+    "vision": true,
+    "video": true,
+    "reasoning": true,
+    "streaming": true,
+    "image_generation": false,
+    "image_edit": false
+   },
+   "features": [
+    "image-input",
+    "file-input",
+    "audio-input",
+    "video-input",
+    "reasoning",
+    "tool-use",
+    "structured-output",
+    "web-search",
+    "implicit-caching",
+    "context-128k",
+    "context-1m"
+   ],
+   "is_free": false,
+   "available_until": null,
+   "pricing": {
+    "currency": "USD",
+    "input_per_million": "0.225000",
+    "cache_read_input_per_million": "0.022500000000000000000000",
+    "cache_write_input_per_million": "0.225000000000000000000000",
+    "output_per_million": "1.875000",
+    "image_output_per_million": null,
+    "media_input_unit_price": null,
+    "media_unit_price": null,
+    "media_unit": null,
+    "resolution_prices": {},
+    "reference_resolution_prices": {},
+    "image_pricing_unit": "token",
+    "discount_percent": "25.00",
+    "input_token_price_threshold": null,
+    "above_threshold": null,
+    "source": "catalog",
+    "list_input_per_million": "0.300000",
+    "list_output_per_million": "2.500000",
+    "zero_data_retention": true,
+    "zero_data_retention_route": "rail_only",
+    "default_scope": {
+     "zdr": true,
+     "model": "gemini-3.5-flash-lite",
+     "region": null,
+     "protocol": "chat_completions",
+     "serviceTier": "standard",
+     "pricingVariant": "default"
+    }
+   },
+   "quantizations": [
+    "unknown"
+   ]
+  }
+ ]
+}

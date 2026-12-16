@@ -1,0 +1,16 @@
+{
+  "_note": "POST /v1/route. Free, no credential, never calls a supplier. A head whose scores are odds (a research head, or subnet protocol 3 or 4): every field as the old server sent it, plus protocol (an integer, or null for a research head). A head whose scores are not odds: route_ranking.json. Since 2026-12-04 object is fugal.route (was fugu2.route) and the retired cascade's cascade, verify_threshold and would_verify are gone.",
+  "object": "fugal.route",
+  "worker": "openai/gpt-6.1-sol@high",
+  "p_solve": 0.8731,
+  "scores_are_odds": true,
+  "protocol": null,
+  "ranked": [
+    {
+      "model": "openai/gpt-6.1-sol@high",
+      "p_solve": 0.8731,
+      "est_cost_usd": 0.000412,
+      "utility": 0.8727
+    }
+  ]
+}

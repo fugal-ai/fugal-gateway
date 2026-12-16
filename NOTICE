@@ -1,0 +1,20 @@
+fugal-gateway
+Copyright 2026 The Fugal Contributors.
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This repository includes or adapts code from these projects:
+
+- fugal-core (https://github.com/fugal-ai/fugal-core), Apache License 2.0.
+- gm-validator and gm-miner (https://github.com/taostat), Apache License 2.0.
+- fugal-bot's model proxy (https://github.com/fugal-ai/fugal-bot), MIT License.
+- fugal-subnet (https://github.com/fugal-ai/fugal-subnet), MIT License, Copyright (c) 2026
+  jtdoherty. Ported at tag validator-v0.16.0 (commit 9743fd3): the dstack guest-agent
+  client, the synthetic quote, SCALE decoding of dstack attestations, TDX quote parsing,
+  the RTMR3 event-log replay, the Google TPM quote checks and the sealed provisioning
+  channel, in fugal_gateway/attest/{sealed,provision}.py and verify/{verify_gateway,
+  gateway_push}.py; the pinned Google EK/AK certificates embedded in verify/verify_gateway.py
+  and the recorded attestation, compose and DCAP collateral in tests/fixtures/sealed/.
+  The MIT licence text: verify/LICENSE-fugal-subnet.txt.
+
+Each file that carries adapted code says so in its header.

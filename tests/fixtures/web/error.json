@@ -1,0 +1,7 @@
+{
+  "_note": "Every error, any status. `type` is one of invalid_request_error, authentication_error, rate_limit_error, not_found_error, service_error, insufficient_credit, not_configured.",
+  "error": {
+    "message": "sign in or pass an API key",
+    "type": "authentication_error"
+  }
+}

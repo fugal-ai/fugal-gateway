@@ -1,0 +1,17 @@
+{
+  "host": "api.saygm.com",
+  "nonce_b64": "SusuvnLJVWMne7+YpYxlWABy7huKYKEkuBEAW42DL18=",
+  "peer_spki_sha256": [
+    "0d78caf5510cdceac4b92348f2b802c4852cbff7d1fdd1ff9ee557fa0e349848",
+    "0d78caf5510cdceac4b92348f2b802c4852cbff7d1fdd1ff9ee557fa0e349848",
+    "0d78caf5510cdceac4b92348f2b802c4852cbff7d1fdd1ff9ee557fa0e349848",
+    "0d78caf5510cdceac4b92348f2b802c4852cbff7d1fdd1ff9ee557fa0e349848"
+  ],
+  "read_at_utc": "2026-12-03T12:48:54Z",
+  "files": {
+    "info.json": "GET /attestation/info?nonce=<nonce_b64>",
+    "evidence_quote.json": "GET /evidences/quote.json",
+    "sha256sum.txt": "GET /evidences/sha256sum.txt",
+    "served_cert.crt": "GET /evidences/cert-api.saygm.com.pem (renamed: *.pem is gitignored; a public certificate, no key)"
+  }
+}

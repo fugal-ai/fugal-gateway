@@ -1,0 +1,10 @@
+{
+  "_note": "GET /v1/key (launch gate 11b, 2026-12-14): needs an API key, free. balance_usd is the account's credit less what its running requests hold, rounded down to the microdollar; key is the sending key only. monthly_limit_usd and remaining_usd are null when the key has no limit (a number otherwise); spend resets 00:00 UTC on the 1st.",
+  "balance_usd": 4.25,
+  "key": {
+    "name": "Default",
+    "spent_this_month_usd": 0.75,
+    "monthly_limit_usd": null,
+    "remaining_usd": null
+  }
+}

@@ -1,0 +1,203 @@
+name: TDX image
+# The sealed gateway's images (deploy/tdx/): build them twice on two separate runners and
+# require the same digests (the reproducibility acceptance test, design section 3); at a
+# release tag, or when the owner asks, push them by digest and record provenance.
+#
+# fugal-core and fugal-subnet are public and fetched at their pinned commits; the pinned
+# router head is in this repository (deploy/pinned-head/), so every build is a release
+# build.
+on:
+  pull_request:
+    paths:
+      - "deploy/tdx/**"
+      - "fugal_gateway/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/tdx-image.yml"
+  push:
+    tags: ["gateway-tdx-v*"]
+  workflow_dispatch:
+    inputs:
+      push:
+        description: "Push the images to ghcr.io (they contain the code: owner's call)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tdx-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: requirements.txt is what uv.lock gives
+        run: uv run python deploy/tdx/lock_requirements.py
+      - name: fugal-subnet at the pinned commit
+        run: |
+          commit=$(python3 -c 'import json; print(json.load(open("deploy/tdx/pins.json"))["fugal_subnet"]["commit"])')
+          git init -q ../fugal-subnet
+          git -C ../fugal-subnet fetch -q --depth 1 https://github.com/fugal-ai/fugal-subnet.git "$commit"
+          git -C ../fugal-subnet checkout -q FETCH_HEAD
+      - name: subnet-files.txt is the pinned subnet's closure
+        run: python3 deploy/tdx/subnet_closure.py --subnet ../fugal-subnet
+      - name: the compose may be frozen once its digests are real
+        run: python3 deploy/tdx/app_compose.py check --allow-placeholder
+
+  build:
+    needs: checks
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [a, b]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: room for a ~4 GB image (backbones, torch)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@v4
+        with:
+          # The commit itself, never the PR's merge commit: the digest is a commit's.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+      - name: fugal-core at the pinned commit (public)
+        id: core
+        run: |
+          commit=$(python3 -c 'import json; print(json.load(open("deploy/tdx/pins.json"))["fugal_core"]["commit"])')
+          git init -q "$RUNNER_TEMP/fugal-core"
+          git -C "$RUNNER_TEMP/fugal-core" fetch -q --depth 1 https://github.com/fugal-ai/fugal-core.git "$commit"
+          echo "src=$RUNNER_TEMP/fugal-core" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+        with:
+          # rebuild.sh makes its own builder with the pinned BuildKit; this only installs buildx.
+          install: true
+      - name: build (deploy/tdx/rebuild.sh)
+        run: |
+          deploy/tdx/rebuild.sh --out "$RUNNER_TEMP/build" --core-src "${{ steps.core.outputs.src }}" \
+            | tee "$RUNNER_TEMP/rebuild.out"
+      - name: digests
+        run: cat "$RUNNER_TEMP/rebuild.out" >> "$GITHUB_STEP_SUMMARY"
+      - name: the image imports what the gateway needs (no network, no secrets)
+        run: |
+          mkdir -p "$RUNNER_TEMP/oci" && tar -xf "$RUNNER_TEMP/build/gateway.oci.tar" -C "$RUNNER_TEMP/oci"
+          skopeo copy "oci:$RUNNER_TEMP/oci" docker-daemon:fugal-gateway:ci >/dev/null
+          docker run --rm --network none --entrypoint /app/.venv/bin/python fugal-gateway:ci -c '
+          import torch, transformers, numpy, dcap_qvl, uvloop
+          import fugal_gateway.cli, fugal_gateway.control, fugal_gateway.live
+          from fugal_gateway.registry import attest; attest._load_subnet_blocks()
+          import fugal_subnet.config, fugal_subnet.benchmarks.slicer
+          from fugal_subnet.tee import provision, verify, attestation, dstack_client
+          import os, pathlib
+          for v in ("FUGAL_MODEL", "FUGAL_MODEL_V2"):
+              assert (pathlib.Path(os.environ[v]) / "model.safetensors").is_file(), v
+          if not pathlib.Path("/app/core/NO_CORE").exists():
+              import fugal.router, fugal.success_contract as c
+              c.check_backbone(os.environ["FUGAL_MODEL"])
+          print("imports ok", torch.__version__, transformers.__version__)
+          '
+      - name: keep the build record
+        uses: actions/upload-artifact@v4
+        with:
+          name: tdx-build-${{ matrix.run }}
+          path: |
+            ${{ runner.temp }}/rebuild.out
+            ${{ runner.temp }}/build/*.meta.json
+
+  compare:
+    needs: build
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.cmp.outputs.mode }}
+      gateway: ${{ steps.cmp.outputs.gateway }}
+      tls: ${{ steps.cmp.outputs.tls }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tdx-build-*
+      - name: two runners, same digests
+        id: cmp
+        run: |
+          get() { sed -n "s/^$2=//p" "tdx-build-$1/rebuild.out"; }
+          for r in a b; do echo "== run $r"; grep -E '^(mode|commit|gateway|tls)=' "tdx-build-$r/rebuild.out"; done
+          test -n "$(get a gateway)" && test -n "$(get a tls)"
+          test "$(get a commit)" = "$(get b commit)"
+          test "$(get a gateway)" = "$(get b gateway)"
+          test "$(get a tls)" = "$(get b tls)"
+          echo "mode=$(get a mode | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "gateway=$(get a gateway)" >> "$GITHUB_OUTPUT"
+          echo "tls=$(get a tls)" >> "$GITHUB_OUTPUT"
+          echo "REPRODUCIBLE: both runners built gateway $(get a gateway) and tls $(get a tls) ($(get a mode))" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: compare
+    if: >-
+      needs.compare.outputs.mode == 'release' &&
+      (startsWith(github.ref, 'refs/tags/gateway-tdx-v') ||
+       (github.event_name == 'workflow_dispatch' && inputs.push))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: room for a ~4 GB image
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: actions/checkout@v4
+      - name: fugal-core at the pinned commit (public)
+        run: |
+          commit=$(python3 -c 'import json; print(json.load(open("deploy/tdx/pins.json"))["fugal_core"]["commit"])')
+          git init -q "$RUNNER_TEMP/fugal-core"
+          git -C "$RUNNER_TEMP/fugal-core" fetch -q --depth 1 https://github.com/fugal-ai/fugal-core.git "$commit"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: build and push by digest (a third build; must equal the two above)
+        run: |
+          tag=${GITHUB_REF_NAME//\//-}
+          deploy/tdx/rebuild.sh --out "$RUNNER_TEMP/build" --core-src "$RUNNER_TEMP/fugal-core" \
+            --push "$tag" | tee "$RUNNER_TEMP/rebuild.out"
+          test "$(sed -n 's/^gateway=//p' "$RUNNER_TEMP/rebuild.out")" = "${{ needs.compare.outputs.gateway }}"
+          test "$(sed -n 's/^tls=//p' "$RUNNER_TEMP/rebuild.out")" = "${{ needs.compare.outputs.tls }}"
+      - name: provenance record (build inputs and digests), kept with the run
+        run: |
+          python3 - "$RUNNER_TEMP/rebuild.out" > "$RUNNER_TEMP/provenance.json" <<'EOF'
+          import json, os, sys
+          out = dict(l.split("=", 1) for l in open(sys.argv[1]).read().split() if "=" in l)
+          pins = json.load(open("deploy/tdx/pins.json"))
+          print(json.dumps({
+              "schema": "fugal-gateway-tdx-provenance/1",
+              "repository": os.environ["GITHUB_REPOSITORY"], "commit": out["commit"],
+              "ref": os.environ["GITHUB_REF"], "run": os.environ["GITHUB_RUN_ID"],
+              "source_date_epoch": out["source_date_epoch"],
+              "images": {"gateway": pins["image"] + "@" + out["gateway"],
+                         "tls": pins["tls_image"] + "@" + out["tls"]},
+              "pins": pins,
+          }, indent=2))
+          EOF
+          cat "$RUNNER_TEMP/provenance.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tdx-provenance
+          path: ${{ runner.temp }}/provenance.json
+      - name: Sigstore build provenance (GitHub artifact attestation; public repos)
+        if: github.event.repository.visibility == 'public'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/fugal-ai/fugal-gateway
+          subject-digest: ${{ needs.compare.outputs.gateway }}
+          push-to-registry: true

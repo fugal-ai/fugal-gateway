@@ -1,0 +1,209 @@
+{
+  "schema": "fugal.gateway.catalog/1",
+  "version": "example-2026-11-26",
+  "note": "EXAMPLE CATALOG. Every product id, supplier and price in this file is illustrative, made up in round numbers for tests and local development. None of it is a real quote from any supplier. Amounts are integer picodollars per token (1000000 = $1 per million tokens). Two rows are different on purpose: anthropic/claude-haiku-5.5 and google/gemini-3.8-flash carry the capability rows observed in the walkthrough lab (2026-11-29, docs/CONTRACTS.md section 2b), so a product added to a real catalog later starts from true data; their prices are copied from the sources the walk catalog cites (Haiku: Anthropic's pricing page read 2026-11-28, $0.10 / $0.50; Gemini 3.8 Flash: the subnet menu menu-dbc51dcd79fd3d1f, $0.75 / $3.75) and must be confirmed before serving. Neither has a route here.",
+  "products": [
+    {
+      "id": "fugal/auto",
+      "kind": "auto",
+      "caps": [
+        "stream",
+        "tools"
+      ],
+      "max_output_tokens": 32000
+    },
+    {
+      "id": "example/frontier-large",
+      "kind": "model",
+      "retail": {
+        "row_id": "retail/example/frontier-large/v1",
+        "in_pico": 10000000,
+        "out_pico": 40000000,
+        "cached_in_pico": 1000000,
+        "sha256": "d6191b3ef1b4a65f2612dd22c2c198c94cf5848f1eb5e0bf2aff01094e4d5433"
+      },
+      "caps": [
+        "stream",
+        "tools",
+        "vision"
+      ],
+      "max_output_tokens": 32000,
+      "tools_allowance_tokens": 0
+    },
+    {
+      "id": "example/frontier-mid",
+      "kind": "model",
+      "retail": {
+        "row_id": "retail/example/frontier-mid/v1",
+        "in_pico": 2000000,
+        "out_pico": 8000000,
+        "sha256": "b5abf62304ef770855e8dc1d1b6ffed8a1b7db8d89174e51d5f75fb562725f41"
+      },
+      "caps": [
+        "stream",
+        "tools"
+      ],
+      "max_output_tokens": 16000,
+      "tools_allowance_tokens": 0
+    },
+    {
+      "id": "example/open-70b",
+      "kind": "model",
+      "retail": {
+        "row_id": "retail/example/open-70b/v1",
+        "in_pico": 500000,
+        "out_pico": 2000000,
+        "cached_in_pico": 100000,
+        "sha256": "9f39ba661c5dc704b7715f240093b7014ec8fa0dfd80c9415049e6a13eb5447d"
+      },
+      "caps": [
+        "stream",
+        "tools"
+      ],
+      "max_output_tokens": 8000,
+      "tools_allowance_tokens": 0
+    },
+    {
+      "id": "example/open-8b",
+      "kind": "model",
+      "retail": {
+        "row_id": "retail/example/open-8b/v1",
+        "in_pico": 100000,
+        "out_pico": 200000,
+        "sha256": "b46f0f9323adb3cdf9468039061652ac9122a519ee7e6c45b1b875a0b4ff14bc"
+      },
+      "caps": [
+        "stream"
+      ],
+      "max_output_tokens": 4000,
+      "tools_allowance_tokens": 0
+    },
+    {
+      "id": "anthropic/claude-haiku-5.5",
+      "kind": "model",
+      "retail": {
+        "row_id": "retail/anthropic/claude-haiku-5.5/example-2026-11-29",
+        "in_pico": 100000,
+        "out_pico": 500000,
+        "sha256": "a5e1c9dad1ef32e2791133741ea87c4161452f2e442bfce92d0fc7a79024437a"
+      },
+      "caps": [
+        "stream",
+        "tools",
+        "vision"
+      ],
+      "max_output_tokens": 128000,
+      "capabilities": {
+        "thinking": "adaptive",
+        "refuses_params": [
+          "temperature",
+          "top_p",
+          "top_k"
+        ],
+        "source": "thinking adaptive: reported by the walkthrough lab run 2026-11-29 (thinking enabled with a budget refused 400, adaptive accepted); refuses temperature and top_p: observed 2026-11-29 03:45 UTC (walkthrough lab, Anthropic direct: temperature 0 and top_p 0.5 each refused 400, '`temperature` is deprecated for this model'); top_k by analogy with Opus 5.5 and Sonnet 5.5 (documentation, supplier survey 2026-11-28), not observed"
+      },
+      "tools_allowance_tokens": 512
+    },
+    {
+      "id": "google/gemini-3.8-flash",
+      "kind": "model",
+      "retail": {
+        "row_id": "retail/google/gemini-3.8-flash/example-2026-11-29",
+        "in_pico": 750000,
+        "out_pico": 3750000,
+        "sha256": "9610067abf0d0fc427e4eb3ade402831a8cb5d83aebc8045fa08e11756ee9d47"
+      },
+      "caps": [
+        "stream",
+        "tools",
+        "vision"
+      ],
+      "max_output_tokens": 65536,
+      "capabilities": {
+        "efforts": [
+          "low",
+          "high"
+        ],
+        "probe": {
+          "max_tokens": 512,
+          "effort": "low",
+          "timeout_s": 120
+        },
+        "source": "observed 2026-11-29 (walkthrough lab, Google direct): a one-token call hung over 120 s; 64 tokens took 90 s, all thinking; reasoning effort minimal refused 400; low answered with 200 thinking tokens in 1.3 s"
+      },
+      "tools_allowance_tokens": 0
+    }
+  ],
+  "routes": [
+    {
+      "route_id": "openrouter:example/frontier-large",
+      "supplier_id": "openrouter",
+      "class": "aggregator",
+      "product_id": "example/frontier-large",
+      "upstream_model": "example/frontier-large",
+      "cost_source": "reported"
+    },
+    {
+      "route_id": "openrouter:example/frontier-mid",
+      "supplier_id": "openrouter",
+      "class": "aggregator",
+      "product_id": "example/frontier-mid",
+      "upstream_model": "example/frontier-mid",
+      "cost_source": "reported"
+    },
+    {
+      "route_id": "openrouter:example/open-70b",
+      "supplier_id": "openrouter",
+      "class": "aggregator",
+      "product_id": "example/open-70b",
+      "upstream_model": "example/open-70b",
+      "cost_source": "reported"
+    },
+    {
+      "route_id": "reseller-example:example/frontier-large",
+      "supplier_id": "reseller-example",
+      "class": "reseller",
+      "product_id": "example/frontier-large",
+      "upstream_model": "frontier-large",
+      "cost_source": "priced",
+      "price": {
+        "row_id": "cost/reseller-example/frontier-large/v1",
+        "in_pico": 6000000,
+        "out_pico": 24000000,
+        "cached_in_pico": 500000,
+        "sha256": "2d44ca7a81fcf848469e8c91d9024b86e2e3f42af5584c42504d2b5c95b50fca"
+      }
+    },
+    {
+      "route_id": "host-example:example/open-70b",
+      "supplier_id": "host-example",
+      "class": "attested_host",
+      "product_id": "example/open-70b",
+      "upstream_model": "org/open-70b-instruct",
+      "cost_source": "priced",
+      "price": {
+        "row_id": "cost/host-example/open-70b/v1",
+        "in_pico": 300000,
+        "out_pico": 1000000,
+        "sha256": "a29dc3180b3faae379b63ca29c7779c3702c05cdc7e6a45f683478523d8962d7"
+      }
+    },
+    {
+      "route_id": "host-example:example/open-8b",
+      "supplier_id": "host-example",
+      "class": "attested_host",
+      "product_id": "example/open-8b",
+      "upstream_model": "org/open-8b-instruct",
+      "cost_source": "priced",
+      "price": {
+        "row_id": "cost/host-example/open-8b/v1",
+        "in_pico": 50000,
+        "out_pico": 100000,
+        "sha256": "7ee88afa7eb9d985f748b92aa7c7f36799582572a178d4798eefb600a338b14d"
+      },
+      "caps": [
+        "stream"
+      ]
+    }
+  ]
+}

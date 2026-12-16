@@ -1,0 +1,81 @@
+{
+ "anthropic": {
+  "anthropic/claude-haiku-5.5": "claude-haiku-5-5",
+  "anthropic/claude-sonnet-5.5": "claude-sonnet-5-5",
+  "anthropic/claude-opus-5.5": "claude-opus-5-5",
+  "anthropic/claude-fable-5.2": "claude-fable-5-2",
+  "anthropic/claude-opus-5": "claude-opus-5",
+  "anthropic/claude-sonnet-5": "claude-sonnet-5",
+  "anthropic/claude-opus-4.8": "claude-opus-4-8",
+  "anthropic/claude-sonnet-4.6": "claude-sonnet-4-6",
+  "anthropic/claude-haiku-4.5": "claude-haiku-4-5"
+ },
+ "deepseek": {
+  "deepseek/deepseek-v4.1-flash-1017": "deepseek-flash",
+  "deepseek/deepseek-v4-pro-0813": "deepseek-v4-pro"
+ },
+ "xai": {
+  "x-ai/grok-4.7": "grok-4.7"
+ },
+ "deepinfra": {
+  "deepseek/deepseek-v4.1-flash-1017": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "moonshotai/kimi-k3.1-pro": "moonshotai/Kimi-K3.1-Pro"
+ },
+ "engy": {
+  "deepseek/deepseek-v4.1-flash-1017": "deepseek-v4.1-flash-1017",
+  "z-ai/glm-5.3": "glm-5.3",
+  "moonshotai/kimi-k3.1-pro": "kimi-k3.1-pro"
+ },
+ "chutes": {
+  "deepseek/deepseek-v4.1-flash-1017": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "z-ai/glm-5.3": "zai-org/GLM-5.3"
+ },
+ "straitly": {
+  "openai/gpt-6-luna": "gpt-6-luna",
+  "openai/gpt-6.1-terra": "gpt-6.1-terra",
+  "openai/gpt-6.1-sol": "gpt-6.1-sol",
+  "openai/gpt-6.2-sol": "gpt-6.2-sol",
+  "openai/gpt-6.2-astra": "gpt-6.2-astra",
+  "openai/gpt-4o-mini": "openai/gpt-4o-mini",
+  "anthropic/claude-haiku-5.5": "claude-haiku-5-5",
+  "anthropic/claude-sonnet-5.5": "claude-sonnet-5-5",
+  "anthropic/claude-opus-5.5": "claude-opus-5-5",
+  "anthropic/claude-fable-5.2": "claude-fable-5.2",
+  "google/gemini-3.5-flash-lite": "google/gemini-3.5-flash-lite",
+  "google/gemini-4-hydrogen": "gemini-4-hydrogen",
+  "deepseek/deepseek-v4.1-flash-1017": "deepseek/deepseek-v4-1-flash-1017",
+  "moonshotai/kimi-k3.1-pro": "kimi-k3.1-pro",
+  "x-ai/grok-4.7": "grok-4.7"
+ },
+ "saygm": {
+  "openai/gpt-6-luna": "gpt-6-luna",
+  "openai/gpt-6.1-terra": "gpt-6.1-terra",
+  "openai/gpt-6.1-sol": "gpt-6.1-sol",
+  "openai/gpt-6.2-sol": "gpt-6.2-sol",
+  "openai/gpt-6.2-astra": "gpt-6.2-astra",
+  "anthropic/claude-haiku-5.5": "claude-haiku-5-5",
+  "anthropic/claude-sonnet-5.5": "claude-sonnet-5-5",
+  "anthropic/claude-opus-5.5": "claude-opus-5-5",
+  "anthropic/claude-fable-5.2": "claude-fable-5-2",
+  "google/gemini-3.5-flash-lite": "gemini-3.5-flash-lite",
+  "google/gemini-4-hydrogen": "gemini-4-hydrogen",
+  "deepseek/deepseek-v4.1-flash-1017": "deepseek-v4.1-flash-1017",
+  "moonshotai/kimi-k3.1-pro": "kimi-k3.1-pro"
+ },
+ "cheaperinference": {
+  "openai/gpt-6-luna": "gpt-6-luna",
+  "openai/gpt-6.1-terra": "gpt-6.1-terra",
+  "openai/gpt-6.1-sol": "gpt-6.1-sol",
+  "openai/gpt-6.2-sol": "gpt-6.2-sol",
+  "openai/gpt-6.2-astra": "gpt-6.2-astra",
+  "openai/gpt-4o-mini": "gpt-4o-mini",
+  "anthropic/claude-haiku-5.5": "claude-haiku-5.5",
+  "anthropic/claude-sonnet-5.5": "claude-sonnet-5.5",
+  "anthropic/claude-opus-5.5": "claude-opus-5.5",
+  "google/gemini-3.5-flash-lite": "gemini-3.5-flash-lite",
+  "google/gemini-4-hydrogen": "gemini-4-hydrogen",
+  "deepseek/deepseek-v4.1-flash-1017": "deepseek-v4.1-flash-1017",
+  "moonshotai/kimi-k3.1-pro": "kimi-k3.1-pro",
+  "x-ai/grok-4.7": "grok-4.7"
+ }
+}

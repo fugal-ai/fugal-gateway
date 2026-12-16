@@ -1,0 +1,27 @@
+# The TLS front before this TD has a certificate: port 80 only.
+#
+# It serves the two public facts an operator needs to finish the TD's first certificate
+# (deploy/tdx/README.md, "Certificate"), and answers everything else with 503. Nothing here
+# is secret: the ACME account URL goes into a public CAA record, and the TD's own name goes
+# into the public certificate.
+#   /.well-known/fugal/acme-account   this TD's Let's Encrypt account URL (for the CAA record)
+#   /.well-known/fugal/td-name        this TD's own name, <label>.<FUGAL_TLS_TD_ZONE>
+#   /.well-known/fugal/tls-state      waiting-for-secret | requesting-certificate | waiting-for-certificate | ready | error
+{
+	admin localhost:2019
+	auto_https off
+	persist_config off
+}
+
+:80 {
+	handle /.well-known/fugal/* {
+		root * /var/lib/fugal/tls/public
+		uri strip_prefix /.well-known/fugal
+		header Content-Type "text/plain; charset=utf-8"
+		header Cache-Control "no-store"
+		file_server
+	}
+	handle {
+		respond "starting: no certificate yet" 503
+	}
+}

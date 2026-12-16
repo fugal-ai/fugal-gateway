@@ -1,0 +1,15 @@
+{
+  "_note": "POST /v1/route for a head whose scores are not odds (subnet protocol 5, or any head the gateway cannot place): the same order and estimated costs, nothing presented as a chance. p_solve is always null (the tests check it); rows carry no p_solve; utility is the value the pick maximizes (an order, not a chance).",
+  "object": "fugal.route",
+  "worker": "openai/gpt-6.1-sol@high",
+  "p_solve": null,
+  "scores_are_odds": false,
+  "protocol": null,
+  "ranked": [
+    {
+      "model": "openai/gpt-6.1-sol@high",
+      "est_cost_usd": 0.000412,
+      "utility": 0.4931
+    }
+  ]
+}

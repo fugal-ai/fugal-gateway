@@ -1,0 +1,54 @@
+{
+  "_note": "POST /v1/messages, stream false. Header X-Fugal-Cost-USD.",
+  "id": "msg_01JDEXAMPLE0000000000000000",
+  "type": "message",
+  "role": "assistant",
+  "model": "openai/gpt-6.1-sol",
+  "content": [
+    {
+      "type": "text",
+      "text": "Hello."
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 61,
+    "output_tokens": 148,
+    "cache_read_input_tokens": 0,
+    "cache_creation_input_tokens": 0
+  },
+  "fugal": {
+    "cost": 0.000412,
+    "charge": 0.000412,
+    "steps": [
+      {
+        "role": "worker",
+        "model": "openai/gpt-6.1-sol@high",
+        "cost": 0.000412
+      }
+    ],
+    "input_tokens": 61,
+    "output_tokens": 148,
+    "worker_model": "openai/gpt-6.1-sol",
+    "p_solve": 0.8731,
+    "ranked": [
+      "openai/gpt-6.1-sol@high",
+      "xiaomi/mimo-v2.6-flash@none",
+      "anthropic/claude-haiku-4.5@none"
+    ],
+    "final_model": "openai/gpt-6.1-sol@high",
+    "verified": false,
+    "escalated": false,
+    "request_id": "01JDEXAMPLE0000000000000000",
+    "supplier": "openrouter",
+    "served_by": "OpenRouter",
+    "upstream_class": null,
+    "route_ref": null,
+    "parity_record": null,
+    "route_ms": 12,
+    "cached_read_tokens": 0,
+    "cached_write_tokens": 0
+  },
+  "_note_usage": "usage.cache_read_input_tokens: additive 2026-11-28 (Anthropic's input_tokens excludes cache reads)."
+}

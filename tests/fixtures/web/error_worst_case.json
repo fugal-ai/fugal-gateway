@@ -1,0 +1,9 @@
+{
+  "_note": "A 402 insufficient_credit refused because the request's worst case does not fit in the balance (added 2026-12-04, additive to error.json): `code` is worst_case_exceeds_balance (also in X-Fugal-Error-Code) and `max_tokens_fit` the largest max_tokens that would fit right now (0: none does; add credit). The message (reworded 2026-12-05 for the site: credit, starter credit, add credit; no internal terms) arrives whole on both answer endpoints; this one is a fugal/auto request without max_tokens whose floor does not fit.",
+  "error": {
+    "message": "not enough credit for this request: without max_tokens, an answer gets up to the model's full budget (32000 tokens here) or an even share of your credit across the answers you may run at once, never less than 10000 tokens so an ordinary answer is not cut, and even 10000 tokens do not fit in your credit left after what your running requests hold. Set max_tokens to a smaller value so the request fits, or add credit at https://fugalai.com/credits",
+    "type": "insufficient_credit",
+    "code": "worst_case_exceeds_balance",
+    "max_tokens_fit": 2310
+  }
+}

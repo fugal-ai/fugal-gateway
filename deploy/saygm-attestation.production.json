@@ -1,0 +1,28 @@
+{
+  "supplier_id": "saygm",
+  "host": "api.saygm.com",
+  "note": "Approved SayGM gateway images (docs/SAYGM_ATTESTATION.md). SayGM publishes no gateway measurements and its gateway is closed source: each entry is what api.saygm.com was running when observed, verified genuine (DCAP, not debug), not a reviewed build. Add an entry only by the procedure in the doc.",
+  "entries": [
+    {
+      "base": "970bb1d909d45bf6432d7e2241272445e714a6964bf995068f4b637412709fbc",
+      "compose_hash": "9fd0e3f14c92d4fea71254063c63956eb3c39c9617346a21ab27b0fcb4f6fc52",
+      "app_id": "8ece07d53706518089d9d4dace718acea0460433",
+      "observed_at": "2026-12-03T12:40Z",
+      "source": "observed live at https://api.saygm.com/attestation/info and /evidences/ (gateway_id gw-mainnet-2, instance 7183b7614dc509aa0c2c990aa5435db02764693a, dstack-0.5.15 on Phala); both quotes DCAP-verified via pccs.phala.network"
+    },
+    {
+      "base": "970bb1d909d45bf6432d7e2241272445e714a6964bf995068f4b637412709fbc",
+      "compose_hash": "0acf6c165323747f3d6b3a2f5c41fb41fc44bf68656b549bddf7c1d097abc78a",
+      "app_id": "3c97764f8f3e6e450f31240ffcd0a28c17dc00db",
+      "observed_at": "2026-12-15T05:17Z",
+      "source": "observed live at https://api.saygm.com/attestation/info and /evidences/ (gateway_id gw-mainnet-1, instance bc672ebb6c74ad97351bd5b0db523a89f44f2626, same base as the 2026-12-03 entry); 7 consecutive observations, all this gateway; both quotes DCAP-verified UpToDate via pccs.phala.network (python -m fugal_gateway.attest.saygm observe). PROVISIONAL: a NEW app id, approved for the sealed-gateway launch at the lead's request (2026-12-15) WITHOUT SayGM's confirmation (docs/SAYGM_ATTESTATION.md step 2 still to do). The owner confirms with SayGM or removes this entry."
+    },
+    {
+      "base": "970bb1d909d45bf6432d7e2241272445e714a6964bf995068f4b637412709fbc",
+      "compose_hash": "0acf6c165323747f3d6b3a2f5c41fb41fc44bf68656b549bddf7c1d097abc78a",
+      "app_id": "8ece07d53706518089d9d4dace718acea0460433",
+      "observed_at": "2026-12-15T15:43Z",
+      "source": "observed live at https://api.saygm.com/attestation/info and /evidences/ (gateway_id gw-mainnet-2, instance 7183b7614dc509aa0c2c990aa5435db02764693a, same base): the 2026-12-03 app id now runs the compose first seen on gw-mainnet-1 (0acf6c16); 7 consecutive observations, all this gateway; both quotes DCAP-verified UpToDate via pccs.phala.network (python -m fugal_gateway.attest.saygm observe). PROVISIONAL, like the 2026-12-15T05:17Z entry: approved for the sealed-gateway launch at the lead's request WITHOUT SayGM's confirmation; the owner confirms with SayGM or removes it. In release 2026.12.15d the check is advisory (FUGAL_GATEWAY_SUPPLIER_ATTESTATION_ADVISORY=1), so a mismatch marks SayGM unattested and never switches it off."
+    }
+  ]
+}

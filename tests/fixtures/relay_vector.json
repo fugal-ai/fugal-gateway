@@ -1,0 +1,13 @@
+{
+  "_note": "Shared vector: the relay in the subnet repo must reproduce these exactly.",
+  "hotkey_pubkey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "td_pubkey": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+  "tls_spki_sha256": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+  "nonce": "606162636465666768696a6b6c6d6e6f",
+  "report_data": "a1ad23aee857e086a05f79d75fb201dca38978febf1f6d6e7ce9f74435ef359807b1bec5d2c75ed20fe15e6585ab1be81452c7735b771794ea58efe5c8c2dfec",
+  "slot": {
+    "node_secret": "000102030405060708090a0b0c0d0e0f",
+    "api_key": "sk-test-not-a-real-key",
+    "slot_id": "3mcqkykzc62r"
+  }
+}

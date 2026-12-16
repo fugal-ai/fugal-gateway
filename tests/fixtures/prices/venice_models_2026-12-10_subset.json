@@ -1,0 +1,133 @@
+{
+ "_read": "GET https://api.venice.ai/api/v1/models, 2026-12-10T11:53Z (public, no key); subset: the 8 ids the catalogue routes to, fields used only",
+ "data": [
+  {
+   "id": "google-gemma-4-26b-a4b-it",
+   "type": "text",
+   "model_spec": {
+    "privacy": "private",
+    "pricing": {
+     "input": {
+      "usd": 0.13
+     },
+     "output": {
+      "usd": 0.4
+     }
+    },
+    "modelSource": "https://huggingface.co/google/gemma-4-26B-A4B-it"
+   }
+  },
+  {
+   "id": "claude-opus-5",
+   "type": "text",
+   "model_spec": {
+    "privacy": "anonymized",
+    "pricing": {
+     "input": {
+      "usd": 5
+     },
+     "output": {
+      "usd": 25
+     }
+    },
+    "modelSource": ""
+   }
+  },
+  {
+   "id": "claude-opus-5-5",
+   "type": "text",
+   "model_spec": {
+    "privacy": "anonymized",
+    "pricing": {
+     "input": {
+      "usd": 4
+     },
+     "output": {
+      "usd": 20
+     }
+    },
+    "modelSource": ""
+   }
+  },
+  {
+   "id": "claude-sonnet-5",
+   "type": "text",
+   "model_spec": {
+    "privacy": "anonymized",
+    "pricing": {
+     "input": {
+      "usd": 2
+     },
+     "output": {
+      "usd": 10
+     }
+    },
+    "modelSource": ""
+   }
+  },
+  {
+   "id": "claude-sonnet-5-5",
+   "type": "text",
+   "model_spec": {
+    "privacy": "anonymized",
+    "pricing": {
+     "input": {
+      "usd": 2
+     },
+     "output": {
+      "usd": 10
+     }
+    },
+    "modelSource": ""
+   }
+  },
+  {
+   "id": "openai-gpt-6-luna",
+   "type": "text",
+   "model_spec": {
+    "privacy": "anonymized",
+    "pricing": {
+     "input": {
+      "usd": 0.1
+     },
+     "output": {
+      "usd": 0.5
+     }
+    },
+    "modelSource": "https://developers.openai.com/api/docs/models/gpt-6-luna"
+   }
+  },
+  {
+   "id": "openai-gpt-4o-mini-2024-07-18",
+   "type": "text",
+   "model_spec": {
+    "privacy": "anonymized",
+    "pricing": {
+     "input": {
+      "usd": 0.15
+     },
+     "output": {
+      "usd": 0.6
+     }
+    },
+    "modelSource": "https://developers.openai.com/api/docs/models/gpt-4o-mini"
+   }
+  },
+  {
+   "id": "minimax-m3-preview",
+   "type": "text",
+   "model_spec": {
+    "privacy": "private",
+    "pricing": {
+     "input": {
+      "usd": 0.3
+     },
+     "output": {
+      "usd": 1.2
+     }
+    },
+    "modelSource": "https://huggingface.co/MiniMaxAI/MiniMax-M3"
+   }
+  }
+ ]
+}

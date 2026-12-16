@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+#
+# The TLS front inside the TD: the official Caddy image (TLS and the reverse proxy) plus the
+# official lego binary (ACME DNS-01), both pinned by digest, and our entry script and two
+# Caddyfiles. Built like the gateway image, from the same staged context
+# (deploy/tdx/rebuild.sh), so it is reproducible too.
+#
+# Why lego beside Caddy: the certificate must carry two names at once, api.fugalai.com and
+# this TD's own name, so a release does not spend Let's Encrypt's "5 per week for the same
+# names" allowance (docs/SEALED_GATEWAY_DESIGN.md section 2). Caddy's own ACME issues one
+# certificate per name, and the official Caddy image has no DNS provider module. lego asks
+# for one certificate with both names, by DNS-01, from inside the TD; Caddy serves it.
+
+FROM goacme/lego:v5.10.3@sha256:0fa29493509862be957ae838f71b1694dc62f57bd39deedad339b9d62d43bbf3 AS lego
+
+FROM caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+
+LABEL org.opencontainers.image.source="https://github.com/fugal-ai/fugal-gateway" \
+      org.opencontainers.image.title="fugal-gateway-tls" \
+      org.opencontainers.image.description="TLS front of the sealed Fugal gateway: Caddy plus lego (ACME DNS-01), certificate made and kept inside the TD. Deploy by digest." \
+      org.opencontainers.image.vendor="Fugal"
+
+COPY --from=lego --chmod=0755 /lego /usr/bin/lego
+COPY --chmod=0755 gateway/deploy/tdx/tls/entry.sh /usr/local/bin/fugal-tls
+COPY --chmod=0644 gateway/deploy/tdx/tls/Caddyfile gateway/deploy/tdx/tls/Caddyfile.bootstrap /etc/fugal-tls/
+
+ENTRYPOINT ["/usr/local/bin/fugal-tls"]

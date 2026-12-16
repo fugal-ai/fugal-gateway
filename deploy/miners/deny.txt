@@ -1,0 +1,3 @@
+# Hotkeys the gateway must never invite or serve (docs/MINERS_OPERATIONS.md 5a, 5b).
+# One SS58 hotkey per line; "#" starts a comment. A line that is not a hotkey stops control from starting.
+# To remove a miner: suspend it (POST /ops/v1/miners/suspend), then add it here.

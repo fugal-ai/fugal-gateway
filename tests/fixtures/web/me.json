@@ -1,0 +1,15 @@
+{
+  "user_id": "00000000-0000-0000-0000-000000000000",
+  "ledger": true,
+  "credit_usd": 4.25,
+  "usage_today": {
+    "requests": 3,
+    "cost_usd": 0.001236
+  },
+  "free_tier": {
+    "requests_per_day": 10,
+    "usd_per_day": 0.02,
+    "requests_remaining": 7
+  },
+  "resets": "00:00 UTC"
+}
