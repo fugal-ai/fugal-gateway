@@ -156,4 +156,10 @@ elif [[ -n "$seed_head" && "$seed_head" != none ]]; then
   echo "stage.sh: --seed-head given but pins.json names no seed_head" >&2; exit 1
 fi
 
+# Directory mtimes: `git archive` gives each directory its commit's time, which can be older
+# than SOURCE_DATE_EPOCH and so survives rewrite-timestamp, while a copy of the staged tree
+# (Cloud Build's upload) gives directories the copy time. Set them to now, so BuildKit clamps
+# every directory to SOURCE_DATE_EPOCH on any machine (file mtimes are left as staged).
+find "$ctx" -type d -exec touch {} +
+
 printf 'commit=%s\nsource_date_epoch=%s\nctx=%s\n' "$full" "$epoch" "$ctx" | tee "$out/staged.env"
