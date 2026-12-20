@@ -291,7 +291,7 @@ def decode_dstack(blob: bytes) -> dict:
     }
 
 
-# TDX v4 quote fields (fugal_subnet/tee/attestation.py). Offsets into the quote.
+# TDX quote fields (fugal_subnet/tee/attestation.py). Offsets into a v4 quote.
 _FIELDS = (
     ("td_attributes", 168, 8),
     ("mrtd", 184, 48),
@@ -303,6 +303,16 @@ _FIELDS = (
 )
 _MIN_QUOTE_LEN = 632
 _TEE_TYPE_TDX = 0x00000081
+# Quote v5 (GCP TDX hosts return it since December 2026): the v4 header, a body descriptor
+# (u16 type, u32 size) at [48:54], then the TD report. Type 2 is a TD report 1.0 (584 bytes,
+# the v4 body), type 3 a TD report 1.5 (648 bytes: the v4 body, then TEE_TCB_SVN2 and
+# MRSERVICETD). Every field above sits at its v4 offset plus 6. In a type-3 body MRSERVICETD
+# (the service TDs bound to this TD; the base does not cover it) must be all zero.
+_TDX_QUOTE_V5 = 5
+_V5_BODY_DESCRIPTOR = 48
+_V5_BODY_SIZES = {2: 584, 3: 648}
+_V5_SHIFT = 6
+_V5_MRSERVICETD = (600, 48)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -331,16 +341,42 @@ class Quote:
         return {k: getattr(self, k) for k in ("mrtd", "rtmr0", "rtmr1", "rtmr2", "rtmr3")}
 
 
-def parse_quote(data: bytes) -> Quote:
+def quote_shift(data: bytes) -> int:
+    """What to add to a ``_FIELDS`` offset for this quote: 0 for v4, 6 for v5. DecodeError,
+    before any field is read, unless the version, body type and size are known, every byte
+    of the body is present, the quote is TDX and (v5 type 3) MRSERVICETD is zero."""
     if len(data) < _MIN_QUOTE_LEN:
         raise DecodeError(f"quote is {len(data)} bytes, expected at least {_MIN_QUOTE_LEN}")
     version = struct.unpack_from("<H", data, 0)[0]
     tee_type = struct.unpack_from("<I", data, 4)[0]
-    if version != 4:
-        raise DecodeError(f"quote version {version}, expected 4")
+    if version == 4:
+        shift = 0
+    elif version == _TDX_QUOTE_V5:
+        body_type, body_size = struct.unpack_from("<HI", data, _V5_BODY_DESCRIPTOR)
+        if _V5_BODY_SIZES.get(body_type) != body_size:
+            raise DecodeError(
+                f"quote v5 body is type {body_type} of {body_size} bytes, not a TD report"
+            )
+        body = _V5_BODY_DESCRIPTOR + _V5_SHIFT
+        if len(data) < body + body_size:
+            raise DecodeError(
+                f"quote is {len(data)} bytes, expected at least {body + body_size} for v5"
+            )
+        if body_type == 3:
+            off, size = _V5_MRSERVICETD
+            if any(data[body + off : body + off + size]):
+                raise DecodeError("quote v5 binds a service TD (MRSERVICETD is not zero)")
+        shift = _V5_SHIFT
+    else:
+        raise DecodeError(f"quote version {version}, expected 4 or 5")
     if tee_type != _TEE_TYPE_TDX:
         raise DecodeError("quote is not a TDX quote")
-    fields = {name: data[off : off + size].hex() for name, off, size in _FIELDS}
+    return shift
+
+
+def parse_quote(data: bytes) -> Quote:
+    shift = quote_shift(data)
+    fields = {name: data[shift + off : shift + off + size].hex() for name, off, size in _FIELDS}
     return Quote(raw=data, **fields)
 
 
@@ -844,6 +880,7 @@ class Facts:
     app_id: str = ""
     instance_id: str = ""
     tcb_status: str = ""
+    quote_version: int = 0  # 4 or 5 (the format the TD's host returned)
     events_imr3: list = dataclasses.field(default_factory=list)
 
 
@@ -865,6 +902,7 @@ def quote_checks(
         quote = parse_quote(parts["quote"])
     except DecodeError as e:
         return [Check("quote", FAIL, f"the attestation does not decode: {e}")], facts
+    facts.quote_version = struct.unpack_from("<H", parts["quote"], 0)[0]
 
     # 1. Google's TPM half, bound to this quote.
     if parts["tpm"] is None:

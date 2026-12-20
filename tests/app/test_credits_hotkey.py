@@ -1,8 +1,11 @@
 """Hotkey-signed (btauth/1) requests through the real ASGI app: verified, answered,
 billed once to the hotkey's gamma account; every way a signature can be wrong; the
 on-demand gamma read after a no-credit answer; the service document and the balance
-route."""
+route. Since tokenomics v8 a hotkey request is served by subnet miners only
+(``tests/app/test_miners_only_rails.py``), so the answered requests here name the model a
+fake miner serves."""
 
+import copy
 import json
 
 import pytest
@@ -16,11 +19,11 @@ from tests.shape import assert_same_shape, load_fixture
 from . import world as W
 from .helpers import chat_frames
 from .test_credits_support import (
-    BILL_MICRO,
-    COST_MICRO,
     CUSTOMER,
     GAMMA,
     HOTKEY_ENV,
+    MINER_BILL_MICRO,
+    MINER_COST_MICRO,
     NETUID,
     OLD_SERVICE,
     PUBLIC_URL,
@@ -37,11 +40,17 @@ from .test_credits_support import (
 )
 
 CHAT = "/v1/chat/completions"
+BILL_MICRO, COST_MICRO = MINER_BILL_MICRO, MINER_COST_MICRO  # what the fake miner bills
+
+
+def named(**kw):
+    """A chat body for the model the fake miner serves."""
+    return W.chat(model=W.MODEL, max_tokens=100, **kw)
 
 
 @pytest.fixture
 async def hw(tmp_path):
-    w = build_credit_world(tmp_path, HOTKEY_ENV)
+    w = build_credit_world(tmp_path, HOTKEY_ENV, miners=1)
     yield w
     await w.aclose()
 
@@ -52,7 +61,7 @@ async def hw(tmp_path):
 @pytest.mark.parametrize("stream", [False, True])
 async def test_a_signed_request_is_answered_and_the_hotkey_account_charged_once(hw, stream):
     hw.sb.set_wallet_credit(CUSTOMER.ss58, 5_000_000)
-    r = await signed(hw, CHAT, W.chat(stream=stream))
+    r = await signed(hw, CHAT, named(stream=stream))
     assert r.status_code == 200
     if stream:
         frames = chat_frames(r.content)
@@ -61,7 +70,13 @@ async def test_a_signed_request_is_answered_and_the_hotkey_account_charged_once(
         )
         rid = frames[-1]["fugal"]["meta"]["request_id"]
     else:
-        assert_same_shape(r.json(), load_fixture("chat_nonstream"), "chat")
+        # The golden chat shape, for a named model: its meta has no router pick, so
+        # ``p_solve`` and ``ranked`` are null and there is no ``route_ms`` (the router's
+        # pick time); every other field, nested ones included, has the fixture's shape.
+        golden = copy.deepcopy(load_fixture("chat_nonstream"))
+        del golden["fugal"]["route_ms"]
+        golden["fugal"]["p_solve"] = golden["fugal"]["ranked"] = None
+        assert_same_shape(r.json(), golden, "chat")
         text = r.json()["choices"][0]["message"]["content"]
         rid = r.json()["fugal"]["request_id"]
     assert text == "".join(W.ANSWER)
@@ -83,7 +98,7 @@ async def test_a_signed_request_is_answered_and_the_hotkey_account_charged_once(
 
 async def test_a_signed_messages_request_works_the_same(hw):
     hw.sb.set_wallet_credit(CUSTOMER.ss58, 5_000_000)
-    r = await signed(hw, "/v1/messages", W.messages())
+    r = await signed(hw, "/v1/messages", W.messages(model=W.MODEL))
     assert r.status_code == 200
     assert r.json()["content"][0]["text"] == "".join(W.ANSWER)
     assert len(wallet_settlements(hw.sb)) == 1
@@ -94,7 +109,7 @@ async def test_a_hotkey_request_has_no_free_tier_and_may_reach_miner_routes(hw):
     hw.gw.selector = spy
     # Free answers left for nobody: a hotkey with credit is paid, never free.
     hw.sb.set_wallet_credit(CUSTOMER.ss58, 5_000_000)
-    assert (await signed(hw, CHAT, W.chat())).status_code == 200
+    assert (await signed(hw, CHAT, named())).status_code == 200
     # A Supabase user's first answer is free, and only that one is kept off miners.
     assert (await hw.post(CHAT, W.chat())).status_code == 200
     assert [i.free_tier for i in spy.inputs] == [False, True]
@@ -147,13 +162,13 @@ async def test_a_stale_or_future_nonce_is_refused(hw, age_s):
 
 async def test_a_replayed_request_is_refused_and_charged_once(hw):
     hw.sb.set_wallet_credit(CUSTOMER.ss58, 5_000_000)
-    raw = json.dumps(W.chat()).encode()
+    raw = json.dumps(named()).encode()
     headers = signed_headers(CHAT, raw)
     first = await send(hw, CHAT, raw, headers)
     assert first.status_code == 200
     again = await send(hw, CHAT, raw, headers)
     assert again.status_code == 401 and again.headers["x-fugal-error-code"] == "btauth_replayed"
-    assert hw.openrouter.calls == 1 and len(wallet_settlements(hw.sb)) == 1
+    assert hw.extra["miners"][0].calls == 1 and len(wallet_settlements(hw.sb)) == 1
     assert hw.sb.wallet_balance(CUSTOMER.ss58) == 5_000_000 - BILL_MICRO
 
 
@@ -198,10 +213,10 @@ async def test_an_api_key_or_session_is_unaffected_by_btauth_headers(hw):
 
 async def test_no_credit_then_a_gamma_spend_then_success(tmp_path):
     chain, clock = FakeChain(), Clock()
-    w = build_credit_world(tmp_path, HOTKEY_ENV, chain=chain, clock=clock)
+    w = build_credit_world(tmp_path, HOTKEY_ENV, chain=chain, clock=clock, miners=1)
     try:
         # 1. Never spent anything: one on-demand read, nothing to credit, 402.
-        r = await signed(w, CHAT, W.chat())
+        r = await signed(w, CHAT, named())
         assert r.status_code == 402 and r.json()["error"] == {
             "message": MSG_NO_CREDIT,
             "type": "insufficient_credit",
@@ -215,13 +230,13 @@ async def test_no_credit_then_a_gamma_spend_then_success(tmp_path):
         #    cooldown holds the chain read back, so the spend is not seen yet.
         chain.set_gamma_spent(NETUID, SERVICE.ss58, CUSTOMER.ss58, 2 * GAMMA)
         chain.advance(3)
-        r = await signed(w, CHAT, W.chat())
+        r = await signed(w, CHAT, named())
         assert r.status_code == 402
         assert len([c for c in chain.calls if c[0] == "gamma_spent"]) == len(reads)
 
         # 3. After the cooldown the refusal path reads again, credits, and serves.
         clock.advance(11)
-        r = await signed(w, CHAT, W.chat())
+        r = await signed(w, CHAT, named())
         assert r.status_code == 200, r.text
         assert w.sb.gamma_total(NETUID, SERVICE.ss58, CUSTOMER.ss58)[0] == 2 * GAMMA
         assert w.sb.wallet_balance(CUSTOMER.ss58) == 2_000_000 - BILL_MICRO
@@ -262,7 +277,7 @@ async def test_a_chain_reader_that_cannot_connect_is_a_plain_402(hw):
     assert hw.extra["rt"].refresher is not None
     assert (await signed(hw, CHAT, W.chat())).status_code == 402
     hw.sb.set_wallet_credit(CUSTOMER.ss58, 1_000_000)  # the control job credited it meanwhile
-    assert (await signed(hw, CHAT, W.chat())).status_code == 200
+    assert (await signed(hw, CHAT, named())).status_code == 200
 
 
 async def test_the_wallet_ledger_down_is_a_503(hw):

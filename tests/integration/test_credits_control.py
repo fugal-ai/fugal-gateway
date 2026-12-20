@@ -8,16 +8,17 @@ reader, is ``tests/integration/test_credits_miners.py``.)"""
 
 import asyncio
 import dataclasses
-from datetime import timedelta
 
 import pytest
 
 from fugal_gateway import cli, control
 from fugal_gateway.billing.supabase import SupabaseRest
-from fugal_gateway.config import CreditsConfig, GatewayConfig
+from fugal_gateway.chain.reader import PoolInputs
+from fugal_gateway.config import ConfigError, GatewayConfig
 from fugal_gateway.contracts.types import PayTier, Principal, PrincipalKind
-from fugal_gateway.credits.grants import RAO_PER_ALPHA
-from fugal_gateway.handlers.credits import JOB_GAMMA, JOB_GRANTS, StakeGrantJob
+from fugal_gateway.credits.grants import RAO_PER_ALPHA, StakeConfig
+from fugal_gateway.credits.lockstore import LockStore
+from fugal_gateway.handlers.credits import JOB_GAMMA, StakeGrantJob
 from fugal_gateway.ledger import SqliteJournal
 from tests.app.test_credits_support import COLD as COLDKEY
 from tests.app.test_credits_support import CUSTOMER, GAMMA, NETUID, SERVICE
@@ -44,20 +45,29 @@ def env(tmp_path):
         "FUGAL_SERVICE_HOTKEY": SERVICE.ss58,
         "FUGAL_GATEWAY_GAMMA_READER": "1",
         "FUGAL_GATEWAY_GAMMA_INTERVAL_S": "1",
-        "FUGAL_GATEWAY_STAKE_GRANTS": "1",
-        "FUGAL_GATEWAY_STAKE_GRANT_CHECK_S": "1",
-        "FUGAL_STAKE_BUDGET_DAY_USD": "10",
-        "FUGAL_STAKE_PER_USER_CAP_USD": "0.5",
     }
 
 
-def stake_history(sb: FakeSupabase, chain: FakeChain, alpha: int = 100) -> None:
-    """A linked coldkey with snapshots on the three days before today: today's snapshot
-    makes the fourth valid day the rule needs."""
+OWNER_HOTKEY = SERVICE.ss58  # any address: the subnet owner's hotkey on the fake chain
+POOL = PoolInputs(
+    emission_alpha_rao=360 * RAO_PER_ALPHA,
+    miner_share_ppb=410_002_288,
+    mech_split_u16=32_767,
+    alpha_price_tao_ppb=2_267_219,
+    tao_usd_micro=178_791_526,
+    alpha_price_spot_ppb=2_208_630,
+    alpha_price_moving_ppb=2_267_219,
+)
+
+
+def lock_world(sb: FakeSupabase, chain: FakeChain, alpha: int = 100) -> None:
+    """A subnet with 1,000 public alpha and one linked coldkey locking ``alpha`` of it to
+    the owner hotkey."""
     sb.add_link(USER, COLDKEY.ss58)
-    for back in (1, 2, 3):
-        sb.set_snapshot(COLDKEY.ss58, sb.today - timedelta(days=back), alpha * RAO_PER_ALPHA)
-    chain.set_stake(NETUID, COLDKEY.ss58, alpha * RAO_PER_ALPHA)
+    chain.set_subnet_owner(NETUID, coldkey=CUSTOMER.ss58, hotkey=OWNER_HOTKEY, block=0)
+    chain.set_total_alpha_staked(NETUID, 1000 * RAO_PER_ALPHA, block=0)
+    chain.set_pool_inputs(NETUID, 1, POOL, block=0)
+    chain.set_lock(NETUID, COLDKEY.ss58, hotkey=OWNER_HOTKEY, rao=alpha * RAO_PER_ALPHA, block=0)
 
 
 async def _until(predicate, timeout=6.0):
@@ -68,46 +78,45 @@ async def _until(predicate, timeout=6.0):
     raise AssertionError("condition not reached")
 
 
-async def test_both_jobs_skip_a_chain_outage_then_do_the_work_on_the_next_run(env, chain):
+async def test_the_gamma_job_skips_a_chain_outage_then_does_the_work_on_the_next_run(env, chain):
     sb = FakeSupabase()
-    stake_history(sb, chain)
     sb.set_wallet_credit(CUSTOMER.ss58, 0)  # a known customer (an account row)
     chain.set_gamma_spent(NETUID, SERVICE.ss58, CUSTOMER.ss58, 3 * GAMMA)
     chain.fail("gamma_spent")
-    chain.fail("stake_alpha_rao")
 
     ctx = cli.build_control(
         GatewayConfig.from_env(env), env, http=sb.client(), seams=control.Seams(chain=chain)
     )
-    assert [j.name for j in ctx.jobs.jobs] == ["reconcile", JOB_GAMMA, JOB_GRANTS]
+    assert [j.name for j in ctx.jobs.jobs] == ["reconcile", JOB_GAMMA]
     stop = asyncio.Event()
     task = asyncio.create_task(cli.run_control(ctx, stop))
     try:
-        # The first run of each (at start-up) hits the outage: reported, nothing written.
-        await _until(lambda: all(ctx.jobs.state[n].runs >= 1 for n in (JOB_GAMMA, JOB_GRANTS)))
+        # The first run (at start-up) hits the outage: reported, nothing written.
+        await _until(lambda: ctx.jobs.state[JOB_GAMMA].runs >= 1)
         status = ctx.jobs.status()
-        for name in (JOB_GAMMA, JOB_GRANTS):
-            assert status[name]["failures"] == 1
-            assert status[name]["last_error"] == "CreditJobSkipped"
+        assert status[JOB_GAMMA]["failures"] == 1
+        assert status[JOB_GAMMA]["last_error"] == "CreditJobSkipped"
         assert sb.wallet_balance(CUSTOMER.ss58) == 0
         assert sb.gamma_total(NETUID, SERVICE.ss58, CUSTOMER.ss58) is None
-        assert sb.grants == {} and (COLDKEY.ss58, sb.today) not in sb.snapshots
-
-        # The next run (one interval later) reads, credits and grants.
-        await _until(lambda: all(ctx.jobs.state[n].runs >= 2 for n in (JOB_GAMMA, JOB_GRANTS)))
-        await _until(lambda: (USER, sb.today) in sb.grants)
+        # The next run (one interval later) reads and credits.
+        await _until(lambda: sb.wallet_balance(CUSTOMER.ss58) == 3_000_000)
     finally:
         stop.set()
         await asyncio.wait_for(task, 5.0)
-    assert sb.wallet_balance(CUSTOMER.ss58) == 3_000_000
-    assert sb.snapshots[(COLDKEY.ss58, sb.today)][0] == 100 * RAO_PER_ALPHA
-    granted, basis = sb.grants[(USER, sb.today)]
-    assert granted == 500_000  # min(cap $0.50, the whole $10 budget for the only holder)
-    assert basis["stake_rao"] == basis["total_stake_rao"] == 100 * RAO_PER_ALPHA
-    # Once a day: later runs that day sent no further grant.
-    assert len(sb.calls_to(GRANT_STAKE)) == 1
-    status = ctx.jobs.status()
-    assert status[JOB_GAMMA]["last_error"] is None and status[JOB_GRANTS]["last_error"] is None
+    assert ctx.jobs.status()[JOB_GAMMA]["last_error"] is None
+
+
+def test_the_grant_job_needs_miner_supply(env, chain):
+    """The allowance is a share of the day's miner pool, read through the miner side's
+    reader: with miner supply off the control process refuses to start the job."""
+    e = {**env, "FUGAL_GATEWAY_STAKE_GRANTS": "1", "FUGAL_OWNER_COLDKEYS": SERVICE.ss58}
+    with pytest.raises(ConfigError, match="needs miner supply on"):
+        cli.build_control(
+            GatewayConfig.from_env(e),
+            e,
+            http=FakeSupabase().client(),
+            seams=control.Seams(chain=chain),
+        )
 
 
 async def test_a_ledger_outage_skips_the_gamma_run_and_credits_nothing(env, chain):
@@ -135,29 +144,39 @@ async def test_a_ledger_outage_skips_the_gamma_run_and_credits_nothing(env, chai
         await ctx.aclose()
 
 
-async def test_the_grant_job_is_safe_to_run_again_the_same_day_in_a_new_process(env, chain):
+async def test_the_grant_job_is_safe_to_run_again_the_same_day_in_a_new_process(
+    env, chain, tmp_path
+):
     sb = FakeSupabase()
-    stake_history(sb, chain)
+    lock_world(sb, chain)
     http = sb.client()
-    rules = CreditsConfig.from_env(env).grants.rules
+    rules = StakeConfig(netuid=NETUID, owner_coldkeys=(CUSTOMER.ss58,))
     rest = SupabaseRest(http, sb.config())
+    path = str(tmp_path / "lock_records.sqlite")
+    store = LockStore(path)
     try:
-        first = StakeGrantJob(chain, rest, rules)
+        first = StakeGrantJob(chain, rest, rules, store=store, n_epochs=20)
         await first.run()
-        assert first.last.granted == {USER: 500_000}
+        # 100 of 1,000 public alpha locked: pool x 100 x 900 / 1000^2
+        expected = first.last.pool_day_micro * 100 * 900 // 1000**2
+        assert first.last.granted == {USER: expected} and expected > 0
         await first.run()  # the same day, the same process: nothing happens
         assert len(sb.calls_to(GRANT_STAKE)) == 1
 
-        # A restarted control process (a new job) runs the day again: no new chain read
-        # (the day's snapshot is stored), the same grant re-sent, the first one stands.
-        chain.set_stake(NETUID, COLDKEY.ss58, 999 * RAO_PER_ALPHA)
-        reads = len([c for c in chain.calls if c[0] == "stake_alpha_rao"])
-        again = StakeGrantJob(chain, rest, rules)
+        # A restarted control process (a new job, the store reopened) runs the day again:
+        # no chain read at all (the day record is stored), the same grant re-sent, the
+        # first one stands.
+        store.close()
+        store = LockStore(path)
+        chain.set_lock(NETUID, COLDKEY.ss58, hotkey=OWNER_HOTKEY, rao=999 * RAO_PER_ALPHA)
+        calls = len(chain.calls)
+        again = StakeGrantJob(chain, rest, rules, store=store, n_epochs=20)
         await again.run()
-        assert len([c for c in chain.calls if c[0] == "stake_alpha_rao"]) == reads
-        assert again.last.granted == {USER: 500_000}
-        assert sb.grants[(USER, sb.today)][0] == 500_000
+        assert len(chain.calls) == calls and again.last.source == "record"
+        assert again.last.granted == {USER: expected}
+        assert sb.grants[(USER, sb.today)][0] == expected
     finally:
+        store.close()
         await http.aclose()
 
 

@@ -34,7 +34,7 @@ import time
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from .reader import ChainReader, Head, PoolInputs
+from .reader import ChainReader, Head, PoolInputs, SubnetLockState, SubnetTao
 
 log = logging.getLogger("fugal_gateway.chain")
 
@@ -196,6 +196,17 @@ class FallbackChainReader:
 
     def locked_alpha_rao(self, netuid: int, coldkey: str, block: int) -> int:
         return self._read("locked_alpha_rao", netuid, coldkey, block)
+
+    def owner_locked_alpha_rao(
+        self, netuid: int, coldkey: str, owner_hotkey: str, block: int
+    ) -> int:
+        return self._read("owner_locked_alpha_rao", netuid, coldkey, owner_hotkey, block)
+
+    def subnet_lock_state(self, netuid: int, block: int) -> SubnetLockState:
+        return self._read("subnet_lock_state", netuid, block)
+
+    def subnet_tao(self, netuid: int, block: int) -> SubnetTao:
+        return self._read("subnet_tao", netuid, block)
 
     def gamma_spent(
         self, netuid: int, service_hotkey: str, customer_hotkey: str, block: int

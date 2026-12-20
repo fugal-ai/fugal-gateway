@@ -337,6 +337,17 @@ def parse_catalog(obj: Any) -> Catalog:
         bad = contradictions(p.get("capabilities"))
         if bad:
             raise CatalogError(f"{where}: capabilities contradict themselves: {'; '.join(bad)}")
+        mode = _prompt_caching(p.get("prompt_caching"), where)
+        low_write = writes_below_input(retail) if mode != "automatic" else None
+        if low_write:
+            # A miner's row for such a product has no write rate (registry.offers.miner_price):
+            # it earns a write at its discounted input rate while the buyer's cap prices the
+            # write at the official write rate; a write rate below the input rate could put
+            # the bill under the earning (2026-12-20, tokenomics v8 follow-up).
+            raise CatalogError(
+                f"{where}: retail {low_write} is below the input rate (a product without "
+                "automatic prompt caching needs every write rate at or above input)"
+            )
         products[pid] = Product(
             id=pid,
             kind=kind,
@@ -346,7 +357,7 @@ def parse_catalog(obj: Any) -> Catalog:
             input_allowance_tokens=allowance,
             tools_allowance_tokens=tools_allowance,
             capabilities=dict(p["capabilities"]) if "capabilities" in p else None,
-            prompt_caching=_prompt_caching(p.get("prompt_caching"), where),
+            prompt_caching=mode,
             e2ee=p.get("e2ee") is True,
         )
         if p.get("free_tier") is True and kind is ProductKind.MODEL:
@@ -570,6 +581,24 @@ def _prompt_caching(value: Any, where: str) -> str | None:
     if value not in PROMPT_CACHING_MODES:
         raise CatalogError(f"{where}: prompt_caching must be one of {PROMPT_CACHING_MODES}")
     return str(value)
+
+
+def writes_below_input(retail: PriceRow | None) -> str | None:
+    """The first write rate of ``retail`` (base, long-context or a time window's) that is
+    below the input rate of the same rates, named, or None. A write with no rate of its own
+    bills at the input rate, so only a stated rate can be below it."""
+    if retail is None:
+        return None
+    blocks: list[tuple[str, PriceRow]] = [("", retail)]
+    if retail.long_context is not None:
+        blocks.append(("long_context ", retail.long_context.rates))
+    blocks.extend((f"windows[{i}] ", w.rates) for i, w in enumerate(retail.windows))
+    for label, r in blocks:
+        if r.write_rate < r.in_pico:
+            return f"{label}cache_write_pico"
+        if r.write_1h_rate < r.in_pico:
+            return f"{label}cache_write_1h_pico"
+    return None
 
 
 def above_retail(row: PriceRow, retail: PriceRow) -> str | None:

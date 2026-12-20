@@ -90,12 +90,31 @@ class LedgerReadings:
 
 
 class SettleOutcome(NamedTuple):
-    """What a billing's ``settle_detail`` reports: the balance after the charge and the
-    part of the bill drawn from a stake allowance (0 off the stake tier). The journal's
-    collection rule needs both (``ledger.journal.collected_micro``)."""
+    """What a billing's ``settle_detail`` reports: the balance after the charge, the part
+    of the bill drawn from a stake allowance (0 off the stake tier) and the part actually
+    charged to credit (``paid_charged_micro``; None: the rest of the bill, ``bill -
+    stake``, as on every tier but an allowance-only stake settlement, where it is 0). The
+    journal's collection rule needs all three (``ledger.journal.collected_micro``)."""
 
     balance_micro: int
     stake_micro: int = 0
+    paid_charged_micro: int | None = None
+
+
+@dataclass(frozen=True)
+class StakeSettle:
+    """What the settler tells a stake-tier settlement besides the amounts (tokenomics v8,
+    2026-12-19), from the journal row, never inferred by the billing:
+
+    - ``allowance_only``: the account had never bought credit when the request was
+      admitted (the row's ``purchased_ever`` is not 1): it is paid from the allowance
+      alone, never split onto credit (``Hold.allowance_only``).
+    - ``in_doubt``: an earlier billing call for the row may have been applied and its
+      answer lost (``Journal.begin_billing``): the split the database stored is read back
+      rather than assumed (the database accepts a stake replay with any split)."""
+
+    allowance_only: bool = False
+    in_doubt: bool = False
 
 
 @dataclass(frozen=True)

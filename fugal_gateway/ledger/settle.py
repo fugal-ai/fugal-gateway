@@ -46,6 +46,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
+from ..billing.allowance import StakeSettle
 from ..contracts import money
 from ..contracts.money import Usage
 from ..contracts.types import (
@@ -364,22 +365,39 @@ class Settler:
         )
         if info is not None:
             kw["info"] = info
+        if (
+            kw["pay_tier"] is PayTier.STAKE
+            and detail is not None
+            and getattr(self._billing, "takes_stake_settle", False) is True
+        ):
+            # Tokenomics v8: whether the row is paid from the allowance alone (its account
+            # had never bought credit at admission) and whether an earlier call may have
+            # been applied, both from the journal row, so the billing never guesses them.
+            kw["stake"] = StakeSettle(
+                allowance_only=row.get("purchased_ever") != 1, in_doubt=not exact
+            )
         try:
             stake = 0
+            paid: int | None = None
             # The billing call runs in its own task and is never cancelled from here: past
             # the timeout it is left to finish on its own (its HTTP calls end by their own
             # timeouts) and this attempt is in doubt, as a lost answer is (load test
             # 2026-12-07: a call cancelled from outside could lock the HTTP pool for good).
             if detail is not None:
-                # (balance, stake part): the stake part of a charge is always collected.
-                balance, stake = await wait_without_cancelling(detail(**kw), self._timeout_s)
+                # (balance, stake part[, part charged to credit]): the stake part of a
+                # charge is always collected; the credit part down to a zero balance.
+                out = await wait_without_cancelling(detail(**kw), self._timeout_s)
+                balance, stake = out[0], out[1]
+                paid = out[2] if len(out) > 2 else None
             else:
                 balance = await wait_without_cancelling(self._billing.settle(**kw), self._timeout_s)
-            for v in (balance, stake):
+            for v in (balance, stake, 0 if paid is None else paid):
                 if isinstance(v, bool) or not isinstance(v, int):
                     raise BadBalance(type(v).__name__)
             if not 0 <= stake <= bill_micro:
                 raise BadBalance("stake part outside the bill")
+            if paid is not None and not 0 <= paid <= bill_micro - stake:
+                raise BadBalance("credit part outside the bill")
         except SettleRejected as e:
             return await self._rejected(request_id, bill_micro, cost_micro, e)
         except Exception as e:
@@ -396,7 +414,12 @@ class Settler:
 
         try:
             await asyncio.to_thread(
-                self._journal.settled, request_id, balance, stake_micro=stake, exact=exact
+                self._journal.settled,
+                request_id,
+                balance,
+                stake_micro=stake,
+                paid_charged_micro=paid,
+                exact=exact,
             )
         except Exception as e:
             # The effect exists in billing; only our mark is missing. The replay will get

@@ -245,7 +245,7 @@ def _mutations():
 
     return {
         "wrong_schema": lambda d: d.update(schema="something/else"),
-        "wrong_version": lambda d: d.update(version=5),
+        "wrong_version": lambda d: d.update(version=6),
         "version_zero": lambda d: d.update(version=0),
         "version_as_bool": lambda d: d.update(version=True),
         "version_as_list": lambda d: d.update(version=[1]),
@@ -395,7 +395,9 @@ def test_the_td_key_round_trips(tmp_path):
     path = tmp_path / "registry_snapshot.json"
     write_snapshot(path, document(td_pubkey=TD_HEX))
     loaded = load_snapshot(path, now=T0)
-    assert (loaded.version, loaded.workers[0].td_pubkey) == (snap.VERSION, TD_HEX)
+    # Written without the lockers' switches (no stake feature on): version 4, which every
+    # serving build reads (tokenomics v8; tests/registry/test_pool_switches.py).
+    assert (loaded.version, loaded.workers[0].td_pubkey) == (snap.VERSION_ONE_POOL_GATE, TD_HEX)
 
 
 def test_a_version_2_worker_without_a_key_loads_with_none(tmp_path):

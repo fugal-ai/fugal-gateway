@@ -26,6 +26,7 @@ A key starting with `_` in a fixture is a note, not part of the shape.
 | `POST /v1/messages` (also `/messages`) | required | `messages_nonstream.json`, `messages_stream.json` |
 | `POST /v1/responses` (also `/responses`) | required | `responses_nonstream.json`, `responses_stream.json` (2026-12-14, launch gate 10c: the OpenAI Responses format, used by Codex) |
 | `POST /v1/auth/google`, `POST /v1/auth/logout` | none | return 503 `not_configured` (Google sign-in is retired) |
+| `GET /v1/tokenomics/live` | none | no fixture; shape in "Public tokenomics feed" below (2026-12-19, tokenomics v8; 404 unless switched on) |
 
 Listen on port 8090. Caddy proxies `/v1/*` and `/health` to it.
 
@@ -63,7 +64,10 @@ and costs nothing (no supplier is called, nothing is billed or journalled). Body
 per address like `/v1/route` (429 above it), cached for 60 s (`Cache-Control: public,
 max-age=60`), and a 503 with the plain message "prices are not available right now; try
 again in a minute" when it cannot be built. It passes Caddy's existing `fugalai.com/v1/*`
-rule, so no proxy change is needed.
+rule, so no proxy change is needed. With the demand fee on (tokenomics v8 rule 2,
+`FUGAL_GATEWAY_DEMAND_FEE`), every buyer price in it includes the fee at the `u` the gateway
+holds now (what a request admitted now is charged; the card share too, as a card buyer
+pays): still never above `list`. Off, or `u` 0: the same prices as before.
 
 ```json
 {"updated_at": 1797300000, "currency": "USD", "unit": "per_million_tokens",
@@ -1651,3 +1655,80 @@ list them.
   epoch's five files (`inference/v1/<epoch_id>/...`, `_FINALIZED` last) remain the record,
   checked against their own signed manifest. Validators never read the index.
   (docs/CONTRACTS.md section 8, frozen, does not mention it.)
+
+## Public tokenomics feed (added 2026-12-19, tokenomics v8 G3)
+
+`GET /v1/tokenomics/live`: no credential, read-only, for the site's public tokenomics page.
+**Counts only: no token price, no dollar figure, no market value** (owner decision,
+2026-12-19). Readable cross-origin by the origins in `FUGAL_GATEWAY_CORS_ORIGINS`, exactly
+like `GET /v1/prices`. `Cache-Control: public, max-age=30`. Limited per address with the
+public `/health`'s limit (429 `address_per_min` beyond it; `/health` keeps its own count).
+
+**404** (the same body an unknown path gets) when `FUGAL_GATEWAY_TOKENOMICS_FEED` is off;
+when control has not written the file yet (there is no usable day record); when the file
+cannot be read or is not valid; or when control wrote it **more than 15 minutes ago**
+(`written_at_utc`): control is down, and stale numbers are hidden rather than shown as
+live. Read 404 as "hidden". The serving process only reads the file control writes
+(`docs/CREDITS_OPERATIONS.md`, "The public tokenomics feed"), at most once per 30 s: no
+chain or database read per request. The answer holds exactly the fields below; any other
+key in the file is dropped.
+
+```json
+{"alpha_burned_unearned_total":"12345.678901234","as_of_block":9756167,
+ "as_of_utc":"2026-12-20T00:01:15Z","burned_epochs_counted":118,"burned_epochs_uncounted":2,
+ "burned_epochs_unreadable":0,"burned_since_epoch":27080,"burned_through_epoch":27199,
+ "buyers_pool_usage_u":null,"daily_lockers_share_alpha":"344.400000000",
+ "daily_pool_alpha":"1640.000000000","day":"2026-12-20","day_is_current":true,
+ "demand_fee_share":null,"netuid":70,
+ "owner_hotkey":"5E4x811vM4DLkrTwMhrMX1deUp9zPt3GJLinxZneBvAMTL5U",
+ "pool_tao":"265.861768852","public_alpha":"200000.000000000",
+ "public_alpha_locked":"60000.000000000","public_locked_share":"0.300000000",
+ "schema":"fugal.tokenomics.live/1","tao_as_of_block":9756693,
+ "tao_buying_alpha_last_block":"0.000000000","tao_in_last_block":"0.000059814",
+ "tao_in_per_day_projection":"0.430660800","total_alpha_staked":"226161.924106096",
+ "unearned_alpha_fate":"burn","written_at_utc":"2026-12-20T01:02:03Z"}
+```
+
+(Illustrative numbers.) Every amount is a decimal string in **whole** alpha or TAO with
+exactly 9 decimals, converted from rao with integer arithmetic (never a float, never rao).
+The share fields are fractions from 0 to 1 in the same form, rounded down.
+
+| Field | Type | Source |
+|---|---|---|
+| `as_of_block` | integer | the block of the day record the per-day figures come from (the lock allowance's midnight UTC snapshot) |
+| `as_of_utc` | ISO-8601 UTC | when that block was read |
+| `day` | `YYYY-MM-DD` | that day record's UTC date |
+| `day_is_current` | boolean | true only when `day` is today's UTC date at `written_at_utc`. False: today has no usable record yet (before today's snapshot, or today was found not grantable) and the per-day figures are `day`'s, never to be shown as today's |
+| `owner_hotkey` | SS58 | `SubnetOwnerHotkey[70]` at `as_of_block`: the hotkey lockers lock to |
+| `total_alpha_staked` | whole alpha | `TotalAlphaStaked[70]` at `as_of_block` (everyone, owner included) |
+| `public_alpha` | whole alpha | H_pub: that, less the stake of Fugal Labs' wallets and the subnet owner |
+| `public_alpha_locked` | whole alpha | l_pub: alpha locked to the owner hotkey, less those wallets' locks |
+| `public_locked_share` | fraction 0..1 | L = l_pub / H_pub |
+| `daily_pool_alpha` | whole alpha | the day's miner pool: the inference epoch pool at `as_of_block` x epochs per day |
+| `daily_lockers_share_alpha` | whole alpha | the most the day's lock allowances can take: pool x L x (1 - L) |
+| `alpha_burned_unearned_total` | whole alpha, or null | the inference pool's alpha that miners did not earn and the validators burn, summed over the epochs counted (below). Per epoch, from its published artifact, with the validator's weight rule: D = max(pool, total earnings) in nanodollars; each earning hotkey gets max(1, 65535 x e // D) parts; burn parts = max(0, 65535 - their sum); unearned = pool alpha x burn parts // 65535. That is the burn when every earner holds a UID; an earner without one only burns more, so this is a lower bound. Computed from the artifacts, not read from the chain. **null** when `unearned_alpha_fate` is `recycle` |
+| `unearned_alpha_fate` | `burn` or `recycle` | `RecycleOrBurn[70]` at `tao_as_of_block` (`Burn` today): what the chain does with the unearned share. Read now and applied to the whole range |
+| `burned_since_epoch`, `burned_through_epoch` | integer or null | the first and last published epoch in the range. Epoch E enters only once epoch E + 2 has started (validators score E's ledger during E + 1). Null when there is none |
+| `burned_epochs_counted` | integer | epochs in the sum |
+| `burned_epochs_unreadable` | integer | published epochs in the range whose artifact could not be read now: left out of the sum, tried again next time |
+| `burned_epochs_uncounted` | integer | epochs in the range with no published artifact (late, carried, dropped, in conflict). The validator burns all of such an epoch, but its pool was never read, so it is not in the sum |
+| `pool_tao` | whole TAO | `SubnetTAO[70]` at `tao_as_of_block` |
+| `tao_in_last_block` | whole TAO | `SubnetTaoInEmission[70]` at `tao_as_of_block`: the TAO injected into the pool on that one block, at the pool's price |
+| `tao_buying_alpha_last_block` | whole TAO | `SubnetExcessTao[70]` at `tao_as_of_block`: the TAO the chain swapped for alpha on that block (0 for this subnet today; it grows as the subnet ages) |
+| `tao_in_per_day_projection` | whole TAO | (`tao_in_last_block` + `tao_buying_alpha_last_block`) x 7200: a projection from **one** block, which can be lumpy, **not** TAO received |
+| `tao_as_of_block` | integer | the block of the four chain reads above: the finalized head when control last wrote, usually newer than `as_of_block` |
+| `buyers_pool_usage_u` | string or null | rule 2, the demand fee (`FUGAL_GATEWAY_DEMAND_FEE`): `u`, the buyers' use of the miner pool's room over the last week, a fraction 0..1 (9 decimals, rounded down): the `u` the gateway is charging with NOW. Null while it charges no demand fee (its switch off, or no current `u`) |
+| `demand_fee_share` | string or null | `FUGAL_FEE_CEILING_BPS / 10000 x u`: the share of the gap between a route's cost and the official price that paying buyers pay now, a fraction 0..1/2 by default. Null with the fee off. A fraction, never a price |
+| `written_at_utc` | ISO-8601 UTC | when control wrote the file (every 30 s while it runs) |
+| `schema` | text | `fugal.tokenomics.live/1` |
+| `netuid` | integer | 70 |
+
+The sum in `alpha_burned_unearned_total` covers only `burned_since_epoch` to
+`burned_through_epoch`, less the unreadable and uncounted epochs; it is never an all-time
+figure from before `burned_since_epoch`.
+
+What a reader can and cannot derive: no alpha price and no dollar figure can be computed
+from this feed alone (it holds no price, and no amount in dollars). `total_alpha_staked -
+public_alpha` is the combined stake of Fugal Labs' own wallets and the subnet owner at the
+snapshot, which is public chain data anyway. No key in the document contains `usd`,
+`price`, `dollar` or `micro`; the gateway refuses to write one that does.

@@ -188,17 +188,40 @@ _FIELDS = (
     ("report_data", 568, 64),
 )
 _MIN_QUOTE_LEN = 632
+# Quote v5 (verify/verify_gateway.py has the same rule, held equal by a test): a body
+# descriptor (u16 type, u32 size) at [48:54], then a TD report 1.0 (type 2, 584 bytes) or 1.5
+# (type 3, 648 bytes); every field above at its v4 offset plus 6; in a type-3 body
+# MRSERVICETD (body [600:648]) must be zero.
+_V5_BODY_DESCRIPTOR = 48
+_V5_BODY_SIZES = {2: 584, 3: 648}
+_V5_SHIFT = 6
+_V5_MRSERVICETD = (600, 48)
 
 
 def quote_fields(quote: bytes) -> dict[str, str]:
-    """The registers of a TDX v4 quote, as hex. AttestError if it is not one."""
+    """The registers of a TDX v4 or v5 quote, as hex. AttestError if it is not one."""
     if len(quote) < _MIN_QUOTE_LEN:
         raise AttestError("the quote is too short")
-    if struct.unpack_from("<H", quote, 0)[0] != 4 or struct.unpack_from("<I", quote, 4)[0] != (
-        0x00000081
-    ):
-        raise AttestError("not a TDX v4 quote")
-    return {name: quote[off : off + size].hex() for name, off, size in _FIELDS}
+    version = struct.unpack_from("<H", quote, 0)[0]
+    if struct.unpack_from("<I", quote, 4)[0] != 0x00000081:
+        raise AttestError("not a TDX quote")
+    if version == 4:
+        shift = 0
+    elif version == 5:
+        body_type, body_size = struct.unpack_from("<HI", quote, _V5_BODY_DESCRIPTOR)
+        if _V5_BODY_SIZES.get(body_type) != body_size:
+            raise AttestError("not a TDX v5 quote with a TD report body")
+        body = _V5_BODY_DESCRIPTOR + _V5_SHIFT
+        if len(quote) < body + body_size:
+            raise AttestError("the quote is too short")
+        if body_type == 3:
+            off, size = _V5_MRSERVICETD
+            if any(quote[body + off : body + off + size]):
+                raise AttestError("the quote binds a service TD (MRSERVICETD is not zero)")
+        shift = _V5_SHIFT
+    else:
+        raise AttestError("not a TDX v4 or v5 quote")
+    return {name: quote[shift + off : shift + off + size].hex() for name, off, size in _FIELDS}
 
 
 def _compact(buf: bytes, off: int) -> tuple[int, int]:

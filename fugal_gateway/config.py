@@ -35,7 +35,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -1189,6 +1189,11 @@ class MinerConfig:
         return self._under("served_feedback.json")
 
     @property
+    def lock_records_path(self) -> str:
+        """Control's local record of the lock allowance (credits/lockstore.py)."""
+        return self._under("lock_records.sqlite")
+
+    @property
     def mock_attestation(self) -> bool:
         return self.attestation == ATTESTATION_MOCK
 
@@ -1294,21 +1299,37 @@ CREDITS_ENV: Mapping[str, str] = {
     "FUGAL_GATEWAY_STAKE_ALLOWANCE": "1 turns on the stake tier (free, then stake, then "
     "paid), the wallet-link routes and the stake fields of /v1/me (default 0). Set it for "
     "serve AND control: the reconciler settles stake-tier rows",
-    "FUGAL_GATEWAY_STAKE_GRANTS": "control: 1 runs the daily stake snapshot and grant job "
-    "(default 0)",
+    "FUGAL_GATEWAY_STAKE_GRANTS": "control: 1 runs the daily lock snapshot and grant job "
+    "(tokenomics v8 rule 1: a share of the day's miner pool for alpha locked to the owner "
+    "hotkey). Needs miner supply on (FUGAL_GATEWAY_MINERS=1: the pool is read through its "
+    "chain reader) and FUGAL_OWNER_COLDKEYS (default 0)",
     "FUGAL_GATEWAY_STAKE_GRANT_CHECK_S": "control: how often the grant job checks whether "
-    "today's run is done, seconds (default 900)",
-    "FUGAL_STAKE_BUDGET_DAY_USD": "stake allowance: dollars shared out per UTC day "
-    "(default 0, which grants nothing)",
-    "FUGAL_STAKE_PER_USER_CAP_USD": "stake allowance: most one user is granted per day (default 1)",
-    "FUGAL_STAKE_MIN_ALPHA": "stake allowance: least eligible stake that earns a grant, in "
-    "alpha (default 1)",
-    "FUGAL_STAKE_LOCKED_ONLY": "stake allowance: count only conviction-locked stake (0)",
-    "FUGAL_STAKE_NETUID": "stake allowance: the subnet whose stake counts (default 70)",
+    "today's run is done, seconds (default 60, so the snapshot lands within about a minute "
+    "of 00:00 UTC)",
+    "FUGAL_OWNER_COLDKEYS": "lock allowance: Fugal Labs' own coldkeys, comma-separated SS58. "
+    "Excluded from public alpha and from every user's lock; the chain's subnet owner is "
+    "always added. Required with the grant job",
+    "FUGAL_STAKE_MIN_ALPHA": "lock allowance: least alpha locked to the owner hotkey that "
+    "earns a grant (default 1)",
+    "FUGAL_STAKE_NETUID": "lock allowance: the subnet whose locks count (default 70)",
     "FUGAL_WALLET_LINK_SECRET": "serve: secret that signs wallet-link challenges (unset: "
     "a random one per process, so a restart voids open challenges)",
     "FUGAL_WALLET_LINK_TTL_S": "serve: seconds a wallet-link challenge stays valid (600)",
     "FUGAL_SITE_HOST": "serve: the site named in wallet-link messages (fugalai.com)",
+    "FUGAL_GATEWAY_TOKENOMICS_FEED": "serve and control: 1 publishes the public counts feed "
+    "GET /v1/tokenomics/live (alpha and TAO counts only: no price, no dollar figure). "
+    "Control writes it from the lock allowance's day record, so it needs miner supply "
+    "(FUGAL_GATEWAY_MINERS=1) and the grant job (FUGAL_GATEWAY_STAKE_GRANTS=1); serve "
+    "reads that file from FUGAL_GATEWAY_MINERS_DIR. Off: the route answers 404 (default 0)",
+    "FUGAL_GATEWAY_DEMAND_FEE": "serve and control: 1 turns on rule 2, the demand fee: a "
+    "paying buyer's price becomes cost + ceiling x u x (official - cost), u being the buyers' "
+    "use of the miner pool's room over the last week. Control computes u from its per-epoch "
+    "lock records (this switch opens that store even with the lock allowance off) and writes "
+    "it to FUGAL_GATEWAY_MINERS_DIR, so control needs miner supply (FUGAL_GATEWAY_MINERS=1); "
+    "serve reads it from that directory and freezes it on each request. Off: no fee, today's "
+    "prices exactly (default 0)",
+    "FUGAL_DEMAND_WINDOW_EPOCHS": "control, with the demand fee: closed epochs u is measured "
+    "over (default 140: seven days of 72-minute epochs)",
 }
 # Stage 3's first way to name a chain reader (module:function). Gone: there is one chain
 # reader, ``control.connect_chain``. A start with it set is refused, so that nobody
@@ -1431,24 +1452,76 @@ class StakeAllowanceConfig:
     enabled: bool = False
     rules: Any = None  # credits.grants.StakeConfig
 
+    retired: tuple[str, ...] = ()  # the pilot's removed settings that are still set
+    # The aggregator class's pricing policy (``FUGAL_PRICING_POLICY``), read only with the
+    # stake tier on: anything but ``market`` refuses to start the serving process, where
+    # the cheapest-route guard runs (``problems``).
+    aggregator_policy: str = "market"
+
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> StakeAllowanceConfig:
         e = os.environ if env is None else env
         if not _flag(e, "FUGAL_GATEWAY_STAKE_ALLOWANCE", False):
             return cls()
-        return cls(enabled=True, rules=_stake_rules(e))
+        return cls(
+            enabled=True,
+            rules=_stake_rules(e),
+            retired=_retired_stake(e),
+            aggregator_policy=_aggregator_policy(e),
+        )
 
     def problems(self, process: str) -> list[str]:
-        return []
+        out = _retired_problems(self.retired)
+        if self.enabled and process == PROCESS_SERVE and self.aggregator_policy != "market":
+            # The cheapest-route guard prices Fugal's routes as compute_charge bills them;
+            # an uncapped aggregator margin (the default legacy_margin, cost x 1.4) puts
+            # Fugal's floor above the official price, so any miner at or below list would
+            # pass for a model whose cheapest route is an aggregator's.
+            out.append(
+                "FUGAL_GATEWAY_STAKE_ALLOWANCE is on but aggregator routes are priced by "
+                f"{self.aggregator_policy!r}, not 'market': the allowance's cheapest-route "
+                "guard needs every Fugal price capped at the official one. Set "
+                "FUGAL_PRICING_POLICY=aggregator=market (deploy/env/pricing.market-2026-11-28.env)"
+            )
+        return out
+
+
+def _aggregator_policy(e: Mapping[str, str]) -> str:
+    """The aggregator class's policy under ``FUGAL_PRICING_POLICY``; an unreadable setting
+    is reported by the pricing configuration's own check, so it reads as ``market`` here."""
+    from fugal_gateway.billing.pricing import PricingConfig, PricingError
+    from fugal_gateway.contracts.types import SupplierClass
+
+    try:
+        return str(PricingConfig.from_env(e).policy_for(SupplierClass.AGGREGATOR))
+    except PricingError:
+        return "market"
+
+
+def _retired_stake(e: Mapping[str, str]) -> tuple[str, ...]:
+    from fugal_gateway.credits.grants import retired_stake_settings
+
+    return tuple(retired_stake_settings(e))
+
+
+def _retired_problems(names: Sequence[str]) -> list[str]:
+    return [
+        f"{n} is set but no longer read: the v8 lock allowance has no budget, cap or "
+        "stake kind (the grant is a share of the day's miner pool). Unset it"
+        for n in names
+    ]
 
 
 @dataclass(frozen=True)
 class StakeGrantsConfig:
-    """The control job that snapshots linked stake and grants the day's allowance."""
+    """The control job that snapshots the day's locks and grants the day's allowance
+    (``credits.stake.run_grant_job``, the v8 rule in ``credits.grants``)."""
 
     enabled: bool = False
-    check_interval_s: float = 900.0
+    check_interval_s: float = 60.0
     rules: Any = None  # credits.grants.StakeConfig
+    miner_supply: bool = False  # FUGAL_GATEWAY_MINERS: the pool is read through its reader
+    retired: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> StakeGrantsConfig:
@@ -1457,17 +1530,111 @@ class StakeGrantsConfig:
             return cls()
         return cls(
             enabled=True,
-            check_interval_s=_number(e, "FUGAL_GATEWAY_STAKE_GRANT_CHECK_S", 900.0, low=1.0),
+            check_interval_s=_number(e, "FUGAL_GATEWAY_STAKE_GRANT_CHECK_S", 60.0, low=1.0),
             rules=_stake_rules(e),
+            miner_supply=_flag(e, "FUGAL_GATEWAY_MINERS", False),
+            retired=_retired_stake(e),
         )
 
     def problems(self, process: str) -> list[str]:
         if not self.enabled or process != PROCESS_CONTROL:
             return []
+        out = _retired_problems(self.retired)
         if not self.rules.enabled:
+            out.append(
+                "FUGAL_GATEWAY_STAKE_GRANTS is on but FUGAL_OWNER_COLDKEYS is not set: name "
+                "Fugal Labs' own coldkeys, which the rule excludes from public alpha"
+            )
+        if not self.miner_supply:
+            out.append(
+                "FUGAL_GATEWAY_STAKE_GRANTS needs miner supply on (FUGAL_GATEWAY_MINERS=1): "
+                "the allowance is a share of the day's miner pool, read through the miner "
+                "side's chain reader (the only one that knows the epoch length)"
+            )
+        return out
+
+
+@dataclass(frozen=True)
+class TokenomicsFeedConfig:
+    """The public counts feed, ``GET /v1/tokenomics/live`` (``credits.feed``): control
+    builds the document from the lock allowance's day record and writes it to the miner
+    state directory; serve reads that file. Off by default: no file, and the route 404s."""
+
+    enabled: bool = False
+    miner_supply: bool = False  # FUGAL_GATEWAY_MINERS
+    state_dir: str = ""  # FUGAL_GATEWAY_MINERS_DIR: where the file is
+    grants: bool = False  # FUGAL_GATEWAY_STAKE_GRANTS: what writes the day record
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> TokenomicsFeedConfig:
+        e = os.environ if env is None else env
+        if not _flag(e, "FUGAL_GATEWAY_TOKENOMICS_FEED", False):
+            return cls()
+        return cls(
+            enabled=True,
+            miner_supply=_flag(e, "FUGAL_GATEWAY_MINERS", False),
+            state_dir=_text(e, "FUGAL_GATEWAY_MINERS_DIR"),
+            grants=_flag(e, "FUGAL_GATEWAY_STAKE_GRANTS", False),
+        )
+
+    def problems(self, process: str) -> list[str]:
+        if not self.enabled:
+            return []
+        out = []
+        if not self.miner_supply or not self.state_dir:
+            out.append(
+                "FUGAL_GATEWAY_TOKENOMICS_FEED needs miner supply on (FUGAL_GATEWAY_MINERS=1 "
+                "and FUGAL_GATEWAY_MINERS_DIR): control writes the feed into the miner "
+                "state directory and serve reads it from there"
+            )
+        if process == PROCESS_CONTROL and not self.grants:
+            out.append(
+                "FUGAL_GATEWAY_TOKENOMICS_FEED needs the grant job (FUGAL_GATEWAY_STAKE_GRANTS"
+                "=1) in control: the feed shows the day record that job writes"
+            )
+        return out
+
+
+@dataclass(frozen=True)
+class DemandFeeConfig:
+    """Rule 2, the demand fee (``billing.demand_fee``, ``credits.demand``): control
+    computes ``u`` from its per-epoch lock records and writes it to the miner state
+    directory; serve reads it and freezes it on each request. Off by default: no fee, and
+    every price is today's. The fee's ceiling and the card share are pricing settings
+    (``FUGAL_FEE_CEILING_BPS``, ``FUGAL_CARD_FEE_BPS``, ``billing.pricing.PricingConfig``)."""
+
+    enabled: bool = False
+    window_epochs: int = 140
+    miner_supply: bool = False  # FUGAL_GATEWAY_MINERS
+    state_dir: str = ""  # FUGAL_GATEWAY_MINERS_DIR: where the file is
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> DemandFeeConfig:
+        e = os.environ if env is None else env
+        if not _flag(e, "FUGAL_GATEWAY_DEMAND_FEE", False):
+            return cls()
+        return cls(
+            enabled=True,
+            window_epochs=_whole(e, "FUGAL_DEMAND_WINDOW_EPOCHS", 140, low=1),
+            miner_supply=_flag(e, "FUGAL_GATEWAY_MINERS", False),
+            state_dir=_text(e, "FUGAL_GATEWAY_MINERS_DIR"),
+        )
+
+    def problems(self, process: str) -> list[str]:
+        if not self.enabled:
+            return []
+        if process == PROCESS_CONTROL and not (self.miner_supply and self.state_dir):
             return [
-                "FUGAL_GATEWAY_STAKE_GRANTS is on but FUGAL_STAKE_BUDGET_DAY_USD or "
-                "FUGAL_STAKE_PER_USER_CAP_USD is 0: the job would grant nothing"
+                "FUGAL_GATEWAY_DEMAND_FEE needs miner supply on in control "
+                "(FUGAL_GATEWAY_MINERS=1 and FUGAL_GATEWAY_MINERS_DIR): u is computed from the "
+                "per-epoch lock records the finalizer's side keeps (the switch opens that "
+                "store, lock_records.sqlite in the miner state directory, even with the lock "
+                "allowance off) and written there for serve"
+            ]
+        if process == PROCESS_SERVE and not self.state_dir:
+            return [
+                "FUGAL_GATEWAY_DEMAND_FEE needs FUGAL_GATEWAY_MINERS_DIR in serve: u is read "
+                "from the file control writes there (demand_u.json)"
             ]
         return []
 
@@ -1518,6 +1685,8 @@ class CreditsConfig:
     stake: StakeAllowanceConfig = field(default_factory=StakeAllowanceConfig)
     grants: StakeGrantsConfig = field(default_factory=StakeGrantsConfig)
     chain: ChainReaderConfig = field(default_factory=ChainReaderConfig)
+    feed: TokenomicsFeedConfig = field(default_factory=TokenomicsFeedConfig)
+    demand: DemandFeeConfig = field(default_factory=DemandFeeConfig)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> CreditsConfig:
@@ -1528,6 +1697,8 @@ class CreditsConfig:
             stake=StakeAllowanceConfig.from_env(e),
             grants=StakeGrantsConfig.from_env(e),
             chain=ChainReaderConfig.from_env(e),
+            feed=TokenomicsFeedConfig.from_env(e),
+            demand=DemandFeeConfig.from_env(e),
         )
 
     @property
@@ -1561,6 +1732,8 @@ class CreditsConfig:
             *self.stake.problems(process),
             *self.grants.problems(process),
             *self.chain.problems(process),
+            *self.feed.problems(process),
+            *self.demand.problems(process),
         ]
         if self.needs_chain(process) and not shared_chain:
             if self.chain.kind == CHAIN_FAKE:

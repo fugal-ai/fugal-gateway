@@ -149,14 +149,14 @@ class Loop:
         self.clock.advance(1)
         assert await self.job(control.JOB_SNAPSHOT)
 
-    async def make_active(self) -> str:
+    async def make_active(self, discount_bp: int = DISCOUNT_BP) -> str:
         """Invite (CLI), register and offer (signed API), pass the checks, write the
         snapshot. Returns the worker id."""
         code, _ = self.cli("miners", "invite", self.miner.address)
         assert code == 0
         registered = await self.register()
         assert registered.status_code == 200, registered.text
-        offered = await self.offer()
+        offered = await self.offer(discount_bp)
         assert offered.status_code == 200, offered.text
         await self.probes()
         await self.snapshot()

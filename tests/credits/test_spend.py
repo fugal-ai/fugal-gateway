@@ -3,7 +3,7 @@
 import httpx
 import pytest
 
-from fugal_gateway.billing.allowance import selection_free_tier
+from fugal_gateway.billing.allowance import StakeSettle, selection_free_tier
 from fugal_gateway.billing.supabase import LedgerError, StakeDisabled, SupabaseBilling
 from fugal_gateway.contracts.money import usd_text_to_pico
 from fugal_gateway.contracts.types import PayTier, Principal, PrincipalKind, SettleRejected
@@ -35,14 +35,35 @@ async def billing(sb):
         yield billing_on(client, sb)
 
 
-async def settle(billing, ref, bill, cost=None, tier=PayTier.STAKE):
-    return await billing.settle(
+async def settle(billing, ref, bill, cost=None, tier=PayTier.STAKE, flags=None):
+    """A settlement as the settler makes it: the stake tier through ``settle_detail`` with
+    explicit flags (an account that has bought credit unless ``flags`` says otherwise);
+    returns the balance."""
+    kw = dict(
         ref=ref,
         principal=ME,
         cost_micro=bill if cost is None else cost,
         bill_micro=bill,
         pay_tier=tier,
     )
+    if tier is not PayTier.STAKE:
+        return await billing.settle(**kw)
+    out = await billing.settle_detail(**kw, stake=flags or StakeSettle())
+    return out.balance_micro
+
+
+async def test_a_stake_settlement_without_flags_is_refused_before_anything_is_sent(billing, sb):
+    """Review of PR 88: never a default split. Through the frozen ``settle`` (which carries
+    no flags) or ``settle_detail`` without them: ValueError (certainly not applied: the
+    row stays unsettled), nothing sent, nothing charged."""
+    sb.set_allowance(UID, 100_000)
+    sb.set_credit(UID, 500_000)
+    kw = dict(ref="nf", principal=ME, cost_micro=1, bill_micro=1, pay_tier=PayTier.STAKE)
+    with pytest.raises(ValueError, match="StakeSettle"):
+        await billing.settle(**kw)
+    with pytest.raises(ValueError, match="StakeSettle"):
+        await billing.settle_detail(**kw)
+    assert not sb.calls_to(SETTLE_REQUEST) and sb.balance(UID) == 500_000
 
 
 # ------------------------------------------------------------------- allowance order
@@ -141,12 +162,15 @@ async def test_straddle_with_some_credit_may_go_negative_like_paid(billing, sb):
     assert await settle(billing, "r3", 300) == -199
 
 
-async def test_straddle_with_no_credit_is_rejected(billing, sb):
+async def test_straddle_with_no_credit_takes_the_balance_negative(billing, sb):
+    """``settle_request`` never raises ``insufficient_credit`` (fugal-web PR #107): the
+    paid part is applied anyway; what was collected is measured from the balance."""
     sb.set_allowance(UID, 100)
     sb.set_credit(UID, 0)
-    with pytest.raises(SettleRejected):
-        await settle(billing, "r3b", 300)
-    assert sb.settlements == {} and sb.stake_remaining(UID) == 100
+    await settle(billing, "r3b", 300)
+    row = sb.settlements["gw:r3b"]
+    assert (row.stake_micro, row.bill_micro) == (100, 200)
+    assert sb.stake_remaining(UID) == 0 and sb.balance(UID) == -200
 
 
 async def test_spend_order_across_free_stake_paid(billing, sb):
@@ -238,15 +262,14 @@ async def test_a_400_without_a_code_is_permanent_not_a_fallback(billing, sb):
     assert len(sb.calls_to(SETTLE_REQUEST)) == 1
 
 
-async def test_shortfall_with_no_credit_is_rejected(billing, sb):
+async def test_shortfall_with_no_credit_goes_to_credit_and_negative(billing, sb):
     sb.set_allowance(UID, 100_000, spent_micro=100_000)
     sb.set_credit(UID, 0)
-    with pytest.raises(SettleRejected):
-        await settle(billing, "c4", 40_000)
-    assert "gw:c4" not in sb.settlements
+    await settle(billing, "c4", 40_000)
+    assert sb.settlements["gw:c4"].stake_micro == 0 and sb.balance(UID) == -40_000
 
 
-async def test_database_refusal_with_no_credit_is_rejected(sb):
+async def test_database_refusal_with_no_credit_retries_on_credit(sb):
     sb.set_allowance(UID, 100_000)
     sb.set_credit(UID, 0)
 
@@ -256,9 +279,9 @@ async def test_database_refusal_with_no_credit_is_rejected(sb):
         return sb.handler(request)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(race)) as client:
-        with pytest.raises(SettleRejected):
-            await settle(billing_on(client, sb), "c5", 40_000)
-    assert sb.settlements == {}
+        await settle(billing_on(client, sb), "c5", 40_000)
+    # insufficient_allowance, then the whole charge on credit, which goes negative
+    assert sb.settlements["gw:c5"].stake_micro == 0 and sb.balance(UID) == -40_000
 
 
 async def test_transient_failure_is_retried_and_charged_once(billing, sb):

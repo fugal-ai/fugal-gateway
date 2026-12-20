@@ -1,6 +1,6 @@
 [project]
 name = "fugal-gateway-verify"
-version = "0.1.0"
+version = "0.1.1"
 description = "Check the Fugal gateway's TDX attestation from your own machine (and the operator's sealed push)"
 requires-python = ">=3.10"
 dependencies = [

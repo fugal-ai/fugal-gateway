@@ -619,9 +619,14 @@ class MinerRelaySupplier:
         view = self._current()
         if view is None:
             return ()
-        if not view.snapshot.pool_open:
+        snap = view.snapshot
+        if not (snap.lockers_open or snap.buyers_open):
             # The epoch's pool is full (the control process's reading, 2026-12-13): no
-            # miner route until the next epoch, so no miner is paid below its price.
+            # miner route until the next epoch, so no miner is paid below its price. With
+            # the lockers' set-aside (tokenomics v8) the routes stay offered while EITHER
+            # switch is open; ``Supplier.routes`` takes no payer (a frozen contract), so the
+            # answer path drops them for a request whose payer's switch is closed
+            # (``pool_switches``, ``handlers.answer.payer_switch_open``).
             return ()
         if not view.ramped:
             return view.routes
@@ -632,6 +637,15 @@ class MinerRelaySupplier:
         if not capped:
             return view.routes
         return tuple(r for r in view.routes if r.miner_hotkey not in capped)
+
+    def pool_switches(self) -> tuple[bool, bool] | None:
+        """The lockers' set-aside as the current snapshot gives it (tokenomics v8,
+        2026-12-19): ``(lockers_open, buyers_open)``. A version 4 snapshot carries one gate:
+        both are it. None with no usable snapshot (``routes`` then offers nothing)."""
+        view = self._current()
+        if view is None:
+            return None
+        return view.snapshot.lockers_open, view.snapshot.buyers_open
 
     def _ramp_capped(self, hotkey: str, ramp: Mapping[str, Any]) -> bool:
         """Whether a hotkey's ramp entry keeps its routes out right now (lock held)."""
@@ -1405,10 +1419,18 @@ class MinerRelaySupplier:
                 ", ".join(problems),
             )
             return None
-        # Prompt-cache markers are not carried through a relay (suppliers/caching.py).
-        from fugal_gateway.suppliers.caching import for_adapter
+        # Prompt-cache markers are never carried through a relay, on ANY request (2026-12-20,
+        # owner decision, tokenomics v8 follow-up): a named model's (its mode is "keep" or
+        # "strip") and a router pick's alike. A pick's request has no mode (None: "sent as
+        # built", suppliers/caching.py), and one with tools carries the buyer's messages and
+        # tool definitions verbatim, markers included, so the mode is forced to "strip"
+        # here. A marker only says what to cache; nothing generated changes. So a miner's
+        # provider is never asked for a cache write: on a maker that caches only by marker,
+        # a write the relay reports is one nobody asked for (billing/pricing.py,
+        # registry/offers.py).
+        from fugal_gateway.suppliers.caching import STRIP, for_adapter
 
-        sub = for_adapter(dataclasses.replace(req, extra=passed), False)
+        sub = for_adapter(dataclasses.replace(req, extra=passed, cache_control=STRIP), False)
         try:
             if wire.wire == outbound_anthropic.WIRE:
                 body = outbound_anthropic.messages_body(model, sub)

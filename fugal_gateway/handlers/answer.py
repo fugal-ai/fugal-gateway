@@ -57,6 +57,7 @@ from fugal_gateway.billing.exposure import (
     CODE_WORST_CASE,
     MSG_UNPRICEABLE,
     MSG_WORST_CASE_FULL_BUDGET,
+    MSG_WORST_CASE_FULL_BUDGET_ALLOWANCE,
     PROMPT_OVERHEAD_TOKENS,
     ExposureRefused,
     Unpriceable,
@@ -67,6 +68,14 @@ from fugal_gateway.billing.exposure import (
     router_reserve_output,
     whole_micro,
     worst_case,
+)
+from fugal_gateway.billing.rate_guard import RateGuard, fugal_routes, official_rows
+from fugal_gateway.billing.stake_window import (
+    in_stake_cutoff,
+    seconds_to_midnight,
+    settle_margin_s,
+    stake_cutoff_s,
+    stake_ends_by,
 )
 from fugal_gateway.billing.subsidy import subsidy_bound
 from fugal_gateway.catalog import UnknownProduct
@@ -240,6 +249,70 @@ MSG_NO_ALLOWED_SUPPLIER = (
 
 H_ERROR_CODE = "x-fugal-error-code"
 
+# The miners-only rails (tokenomics v8, rule 3; design spec 4.4 A rows 1 and 2, section 6
+# invariant 6): a request paid from a stake allowance, and a hotkey-signed request paid
+# from gamma, are served by subnet miners only, never by a route Fugal pays dollars for.
+RAIL_STAKE = "stake"
+RAIL_HOTKEY = "hotkey"
+# A named model paid from the allowance that no miner can serve for this account, and the
+# account has no credit to fall back to.
+CODE_ALLOWANCE_NEEDS_MINER = "allowance_needs_miner"
+MSG_ALLOWANCE_NEEDS_MINER = (
+    "{model}: a stake allowance pays only subnet miners, and no miner can serve this model "
+    "for this account right now. Nothing was called or charged. Add credit at "
+    "https://fugalai.com/credits to be served by other suppliers, or try again later"
+)
+# The midnight window (billing.stake_window): an allowance-funded request is not admitted
+# in the last minutes before 00:00 UTC, and this account has no credit to go on with.
+CODE_ALLOWANCE_MIDNIGHT = "allowance_midnight"
+MSG_ALLOWANCE_MIDNIGHT = (
+    "a stake allowance is not used in the last minutes before 00:00 UTC (it is debited on "
+    "the day a request settles), and this account has no credit. Nothing was called or "
+    "charged. Try again after 00:00 UTC (Retry-After), or add credit at "
+    "https://fugalai.com/credits"
+)
+# Why the cheapest-route guard's check A failed (the request log's ``stake_guard``; never
+# shown to the buyer): Fugal's only routes for the model have no listed price (their cost
+# is reported after the call), or Fugal has no route for it at all.
+CODE_ALLOWANCE_NO_PRICED_ROUTE = "allowance_no_priced_fugal_route"
+CODE_ALLOWANCE_NO_FUGAL_ROUTE = "allowance_no_fugal_route"
+# Why the stake tier was skipped for a named model (the request log's ``stake_skipped``;
+# never shown to the buyer): no miner route the allowance may start from (none offers the
+# model, its circuits are open, the lockers' switch is closed, or check A failed: then
+# ``stake_guard`` says which), or miners offer it but none is priced below Fugal's lowest
+# rates (the cheapest-route guard's check B).
+SKIP_NO_MINER = "no_miner"
+SKIP_MINER_PRICE = "miner_price_above_fugal"
+# fugal/auto with a stake allowance and no credit: the allowance never pays a router pick.
+CODE_ALLOWANCE_NOT_FOR_ROUTER = "allowance_not_for_router"
+MSG_ALLOWANCE_NOT_FOR_ROUTER = (
+    "fugal/auto is not paid from a stake allowance (it pays subnet miners for named models "
+    "only) and this account has no credit. Nothing was called or charged. Name a model from "
+    "GET /v1/models, or add credit at https://fugalai.com/credits"
+)
+# A hotkey-signed request for a model miners serve, none of them available right now: 503
+# (transient, retryable); the wallet is not charged.
+CODE_HOTKEY_NEEDS_MINER = "hotkey_needs_miner"
+MSG_HOTKEY_NEEDS_MINER = (
+    "{model}: a hotkey-signed request is served only by subnet miners, and none can serve "
+    "it right now. Nothing was called or charged; try again shortly"
+)
+# A hotkey-signed request for a model no miner offers at all (or whose miners this request's
+# supplier list excludes): 400, retrying does not help.
+CODE_HOTKEY_NO_MINER_MODEL = "hotkey_no_miner_for_model"
+MSG_HOTKEY_NO_MINER_MODEL = (
+    "{model} is not served by any subnet miner, and a hotkey-signed request is served only "
+    "by subnet miners. Nothing was called or charged. Name a model that miners serve"
+)
+# fugal/auto for a hotkey-signed request: a router pick reaches a miner only with a parity
+# record for that pick (CLAUDE.md rule 4), so it is refused before the router runs.
+CODE_ROUTER_NOT_FOR_HOTKEY = "router_not_for_hotkey"
+MSG_ROUTER_NOT_FOR_HOTKEY = (
+    "fugal/auto is not available to hotkey-signed requests: they are served only by subnet "
+    "miners, and the router's picks are not. Nothing was called or charged. Name a model "
+    "that miners serve"
+)
+
 
 def _allow_list_leaves_nothing(
     gw: Any, eligible: Callable[..., Any], allowed: frozenset[str]
@@ -269,6 +342,229 @@ def drop_unreserved_miners(
     if reserved:
         return list(routes)
     return [r for r in routes if r.cls is not SupplierClass.MINER]
+
+
+@dataclasses.dataclass(frozen=True)
+class RailDecision:
+    """What ``miners_only_rail`` decided for one request.
+
+    ``rail``: ``RAIL_STAKE`` or ``RAIL_HOTKEY`` when the request is held to miner routes,
+    None when no miners-only rail applies (``routes`` then unchanged). ``pay_tier``: the
+    tier the request goes on with (``PayTier.PAID`` when a stake-tier request may not be
+    paid from the allowance and falls back to credit). ``refusal``: an error code when the
+    request must be refused here, before anything is reserved or called (``routes`` is then
+    empty). ``skipped``: why the stake tier was skipped (``"router"``, ``SKIP_NO_MINER``,
+    ``SKIP_MINER_PRICE``), for the request log."""
+
+    rail: str | None
+    routes: tuple[SupplierRoute, ...]
+    pay_tier: PayTier
+    refusal: str | None = None
+    skipped: str | None = None
+
+
+# The lockers' set-aside (tokenomics v8, rule 3; control.MinerControl.pool_state): which
+# of the snapshot's two switches a request's payer is held to.
+PAYER_LOCKERS = "lockers"  # paid from a lock (stake) allowance
+PAYER_BUYERS = "buyers"  # card credit, and hotkey (gamma) requests
+
+
+def miner_switch_open(supplier: Any, payer: str) -> bool:
+    """Whether ``supplier`` (a miner relay) may serve ``payer`` this epoch: its snapshot's
+    ``lockers_open`` or ``buyers_open`` (``MinerRelaySupplier.pool_switches``). A supplier
+    without switches (not a relay, a test double) or without a usable snapshot (it then
+    offers no route anyway): open."""
+    switches = getattr(supplier, "pool_switches", None)
+    if not callable(switches):
+        return True
+    try:
+        got = switches()
+    except Exception:  # noqa: BLE001 - its routes() would have failed the same way
+        log.error("miner relay: the pool switches could not be read")
+        return False
+    if got is None:
+        return True
+    lockers_open, buyers_open = got
+    return bool(lockers_open if payer == PAYER_LOCKERS else buyers_open)
+
+
+def drop_closed_miners(gw: Any, routes: Sequence[SupplierRoute], payer: str) -> list[SupplierRoute]:
+    """``routes`` less the miner routes whose relay's switch for ``payer`` is closed. A miner
+    relay offers its routes while EITHER switch is open (``Supplier.routes`` takes no payer:
+    a frozen contract), so this is where a payer's own switch is applied."""
+    suppliers = getattr(gw, "suppliers", {}) or {}
+    closed: dict[str, bool] = {}
+    out = []
+    for r in routes:
+        if r.cls is SupplierClass.MINER:
+            sid = r.supplier_id
+            if sid not in closed:
+                supplier = suppliers.get(sid)
+                closed[sid] = supplier is not None and not miner_switch_open(supplier, payer)
+            if closed[sid]:
+                continue
+        out.append(r)
+    return out
+
+
+# The cheapest-route guard (tokenomics v8; closes a self-dealing hole: a miner priced at
+# or above Fugal's own price must never be paid from an allowance). Rate by rate and
+# independent of usage: ``billing.rate_guard`` (its docstring has the rule and why it is a
+# strict sufficient condition). Anything with ``admits(route) -> bool`` is a guard.
+# No Fugal route: check A failed, no miner route passes.
+NO_CEILING = RateGuard((), (), None)
+
+
+def cheapest_route_guard(gw: Any, product: Any) -> RateGuard:
+    """The guard for a named product: Fugal's own routes for it as the CATALOG lists them
+    (``Catalog.routes_for``), whatever this key allows and whatever circuit is open (a
+    price ceiling, not an availability check), each priced at the lower of its catalog row
+    and its refreshed price-book row (``gw.prices.row_for``, the prices Fugal sells at
+    now), under the billing's pricing (``gw.pricing``), capped at the product's official
+    rows."""
+    try:
+        listed = gw.catalog.routes_for(product.id)
+    except Exception:  # noqa: BLE001 - a product the catalog does not list: no Fugal route
+        listed = ()
+    retail = getattr(product, "retail", None)
+    pricing = getattr(gw, "pricing", None)
+    if pricing is None:
+        return NO_CEILING
+    book = getattr(getattr(gw, "prices", None), "row_for", None)
+    fugal = fugal_routes(listed, pricing, retail, book if callable(book) else None)
+    others = sum(1 for r in listed if r.cls is not SupplierClass.MINER)
+    return RateGuard(fugal, tuple(official_rows(retail)), pricing, others - len(fugal))
+
+
+def allowance_miner_routes(
+    routes: Sequence[SupplierRoute], *, readings: Any, guard: Any
+) -> list[SupplierRoute]:
+    """The routes a stake (lock) allowance may pay for: subnet miner routes only, each one
+    billing STRICTLY less than every route Fugal itself sells the model on, for any
+    request (the cheapest-route guard, ``billing.rate_guard.RateGuard``, rate by rate:
+    checked for EVERY miner route separately, so a dear miner never serves an allowance,
+    not even as failover when a cheap one is busy; a model the catalog gives no non-miner
+    route keeps none). The one place that says which
+    miner routes an allowance can buy.
+
+    An account that never bought credit may spend its ALLOWANCE at miners (owner decision
+    2026-12-19: the lock is enough); such a request is allowance-only (the answer path
+    marks the hold, ``Hold.allowance_only``), and its starter credit still never reaches a
+    miner (the never-purchased drop in ``_answer_held``). ``readings`` is kept for the
+    callers; the rule no longer depends on it."""
+    del readings
+    return [r for r in routes if r.cls is SupplierClass.MINER and guard.admits(r)]
+
+
+def hotkey_miner_routes(routes: Sequence[SupplierRoute]) -> list[SupplierRoute]:
+    """The routes a hotkey-signed (gamma-funded) request may use: subnet miner routes
+    only. Gamma was burned on chain, so it must never be turned into dollars paid to a
+    supplier of Fugal's (design spec section 6, invariant 6)."""
+    return [r for r in routes if r.cls is SupplierClass.MINER]
+
+
+def _has_credit(readings: Any) -> bool:
+    account = getattr(readings, "account", None)
+    return int(getattr(account, "credit_micro", 0) or 0) > 0
+
+
+def stake_cutoff_for(gw: Any) -> int:
+    """The midnight window's length for this gateway's configuration
+    (``billing.stake_window.stake_cutoff_s``)."""
+    from fugal_gateway.ledger.settle import DEFAULT_BILLING_TIMEOUT_S
+
+    from .run import MAX_ATTEMPTS
+
+    cfg = gw.config
+    return stake_cutoff_s(
+        named_timeout_s=float(cfg.named_timeout_s),
+        grace_s=float(cfg.grace_s),
+        attempts=MAX_ATTEMPTS,
+        settle_timeout_s=float(getattr(gw, "settle_timeout_s", DEFAULT_BILLING_TIMEOUT_S)),
+    )
+
+
+def miners_offer(gw: Any, product_id: str) -> bool:
+    """Whether any miner supplier lists a route for ``product_id`` right now, healthy or not
+    (a hotkey request with no usable miner then waits for one: 503; otherwise 400)."""
+    for supplier in getattr(gw, "suppliers", {}).values():
+        if getattr(supplier, "cls", None) is not SupplierClass.MINER:
+            continue
+        try:
+            if any(r.product_id == product_id for r in supplier.routes()):
+                return True
+        except Exception:  # a supplier that cannot list: treat as offering (transient)
+            return True
+    return False
+
+
+def miners_only_rail(
+    routes: Sequence[SupplierRoute],
+    *,
+    pay_tier: PayTier,
+    principal_kind: PrincipalKind,
+    auto: bool,
+    readings: Any,
+    guard: Any = None,
+    stake_routes: Sequence[SupplierRoute] | None = None,
+) -> RailDecision:
+    """Tokenomics v8, the miners-only rails (design spec 4.4 A, section 6 invariant 6).
+
+    ``routes`` are what a buyer (card credit, a hotkey) may use; ``stake_routes`` what an
+    allowance may start from (the lockers' switch applied; None: ``routes``); ``guard``
+    the cheapest-route guard (``RateGuard``, or anything with ``admits``; None: no miner
+    passes, so a caller that forgets it never pays a miner from an allowance).
+
+    - A **hotkey** (gamma) request keeps only miner routes (``hotkey_miner_routes``). None
+      left: refused (``CODE_HOTKEY_NEEDS_MINER``: the answer path sends 503 when miners
+      serve the model but none is usable now, else 400 ``CODE_HOTKEY_NO_MINER_MODEL``; the
+      wallet is not charged). ``fugal/auto`` from a hotkey is refused before the pick.
+    - A **stake-tier** request keeps only the miner routes the allowance may pay for
+      (``allowance_miner_routes``: miners below Fugal's lowest rates). ``fugal/auto`` never
+      uses the allowance. When the allowance cannot pay, the stake tier is skipped: a router
+      pick goes on at the paid tier when the account has credit
+      (``CODE_ALLOWANCE_NOT_FOR_ROUTER`` when it has none); a named model goes on at the
+      paid tier, over every buyer route, when the account has credit, else it is refused
+      (``CODE_ALLOWANCE_NEEDS_MINER``, 402). (Starter credit of an account that never bought
+      credit still never reaches a miner: the never-purchased drop in ``_answer_held``.)
+      So the allowance never makes an account worse off than it would be without one.
+    - Anything else (free, paid card credit) is unchanged: ``rail`` None, same routes.
+
+    Failover stays inside the rail: the run tries only the plan's routes, and this decides
+    them. Pure: reads nothing, reserves nothing."""
+    if principal_kind is PrincipalKind.HOTKEY:
+        miners = tuple(hotkey_miner_routes(routes))
+        refusal = None if miners else CODE_HOTKEY_NEEDS_MINER
+        return RailDecision(RAIL_HOTKEY, miners, pay_tier, refusal=refusal)
+    if pay_tier is not PayTier.STAKE:
+        return RailDecision(None, tuple(routes), pay_tier)
+    if not auto:
+        if guard is None:
+            guard = NO_CEILING  # fails closed: without the guard no miner is paid
+        start = routes if stake_routes is None else stake_routes
+        miners = tuple(allowance_miner_routes(start, readings=readings, guard=guard))
+        if miners:
+            return RailDecision(RAIL_STAKE, miners, PayTier.STAKE)
+    has_credit = _has_credit(readings)
+    if auto:
+        if has_credit:
+            return RailDecision(None, tuple(routes), PayTier.PAID, skipped="router")
+        return RailDecision(
+            None, (), pay_tier, refusal=CODE_ALLOWANCE_NOT_FOR_ROUTER, skipped="router"
+        )
+    skipped = SKIP_NO_MINER
+    if getattr(guard, "has_fugal_route", True) and any(
+        r.cls is SupplierClass.MINER for r in (routes if stake_routes is None else stake_routes)
+    ):
+        # A miner offers the model and Fugal has a priced route for it, but no miner is
+        # priced below Fugal's lowest rates (the guard's check B): said apart from "no miner
+        # offers it" in the request log (2026-12-20, rehearsal finding).
+        skipped = SKIP_MINER_PRICE
+    if has_credit:
+        return RailDecision(None, tuple(routes), PayTier.PAID, skipped=skipped)
+    return RailDecision(
+        RAIL_STAKE, (), pay_tier, refusal=CODE_ALLOWANCE_NEEDS_MINER, skipped=skipped
+    )
 
 
 def tools_refusal(product: Any, ask: Ask) -> str | None:
@@ -821,6 +1117,34 @@ async def _answer_held(
     except ExposureRefused as e:
         return refuse_exposure(e)
     rec["pay_tier"] = pay_tier.value
+    if pay_tier is PayTier.STAKE and principal.kind is PrincipalKind.HOTKEY:
+        # Cannot happen: a hotkey's wallet billing answers the paid tier only, with no stake
+        # allowance in its reading (``billing.wallet``: "no free or stake tier"), and its
+        # settlement refuses any other tier. Held here so nothing below (the stake rail, the
+        # fee-free order of the stake tier) ever sees a hotkey on it.
+        log.error("a hotkey request reached the stake tier; served at the paid tier")
+        pay_tier = hold.pay_tier = PayTier.PAID
+        rec["pay_tier"] = pay_tier.value
+    if pay_tier is PayTier.STAKE and principal.kind is not PrincipalKind.HOTKEY:
+        # The midnight window (``billing.stake_window``): the allowance is debited on the
+        # UTC day its settlement starts, so no request is admitted on it in the last minutes
+        # before 00:00 UTC. It goes on as it would with no allowance: paid from credit, or
+        # refused when the account has none.
+        now = float(getattr(gw, "wall_clock", time.time)())
+        if in_stake_cutoff(now, stake_cutoff_for(gw)):
+            hold.stake_ok = False
+            rec["stake_skipped"] = "midnight"
+            if not _has_credit(readings):
+                return refuse(
+                    402,
+                    MSG_ALLOWANCE_MIDNIGHT,
+                    "insufficient_credit",
+                    CODE_ALLOWANCE_MIDNIGHT,
+                    CODE_ALLOWANCE_MIDNIGHT,
+                    retry_after_s=seconds_to_midnight(now),
+                )
+            pay_tier = hold.pay_tier = PayTier.PAID
+            rec["pay_tier"] = pay_tier.value
     free = pay_tier is PayTier.FREE
     # The output budget sent. A router pick is the scored call: without a caller value it
     # is sent with the entry's own pinned budget (worker_request(entry, None)), and a
@@ -837,6 +1161,18 @@ async def _answer_held(
     # a key must not cost a pass on every request.
     allowed: frozenset[str] | None = getattr(principal, "allowed_suppliers", None)
     tier = TrustTier.ALL
+    if auto and principal.kind is PrincipalKind.HOTKEY:
+        # Tokenomics v8: a hotkey is served by miners only, and a router pick reaches a
+        # miner only with a parity record for it (none exists today). Refused here, before
+        # the router's pass, so a hotkey's fugal/auto costs no router time.
+        rec["rail"] = RAIL_HOTKEY
+        return refuse(
+            400,
+            MSG_ROUTER_NOT_FOR_HOTKEY,
+            "invalid_request_error",
+            CODE_ROUTER_NOT_FOR_HOTKEY,
+            CODE_ROUTER_NOT_FOR_HOTKEY,
+        )
     could_serve = getattr(gw.selector, "router_could_serve", None)
     if auto and allowed is not None and callable(could_serve):
         unservable = not could_serve(
@@ -966,11 +1302,23 @@ async def _answer_held(
     # ordered by what this request is expected to cost, its own conversation's route with
     # its warm prompt cache counted.
     expected = expected_usage(ask, getattr(product, "max_output_tokens", None))
+    # Rule 2 (tokenomics v8): the demand fee's u is frozen on the request HERE, before any
+    # route is chosen, and the same value orders the routes (a paying request is ordered by
+    # the buyer's price, fee included: ``DefaultSelector.with_demand``), sizes the
+    # reservation and bills every attempt, and is recorded on the journal row. None while
+    # the fee switch is off.
+    demand_u = admitted_u_ppb(gw)
+    card_funded = principal.kind is not PrincipalKind.HOTKEY
+    # The free tier is ordered by what routes cost us (no bill); the stake tier by the
+    # fee-free bill it is charged (one price per request); the paid tier by the buyer price.
+    paid_selector = fee_selector(gw.selector, demand_u, card_funded)
 
     def eligible(
         allow: frozenset[str] | None, selector: Any = None
     ) -> tuple[list[SupplierRoute], dict[str, str]]:
-        found = (selector or gw.selector).select(
+        stake = pay_tier is PayTier.STAKE and principal.kind is not PrincipalKind.HOTKEY
+        default = gw.selector if free or stake else paid_selector
+        found = (selector or default).select(
             SelectionInput(
                 product=product,
                 pick=pick,
@@ -1035,12 +1383,130 @@ async def _answer_held(
     if not routes:
         message = MSG_NO_ROUTE_RESTRICTED if supply.restricted else MSG_NO_ROUTE
         return refuse(503, message, "service_error", "no_route")
+    # Tokenomics v8, the miners-only rails: a request paid from a stake allowance, or from
+    # gamma (a hotkey), is served by subnet miners only (``miners_only_rail``). Before the
+    # plan is built, so every later step (reservation, miner drops, failover) sees only the
+    # routes the rail allows. With the credit features off neither rail can apply.
+    # The lockers' set-aside (tokenomics v8, rule 3): a miner relay offers its routes while
+    # either of its pool switches is open; a buyer (card credit, a hotkey) keeps them only
+    # while the buyers' switch is, an allowance only while the lockers' is. An allowance
+    # also keeps only miners priced below Fugal's own cheapest route for the model (the
+    # cheapest-route guard, from the catalog).
+    buyer_routes = drop_closed_miners(gw, routes, PAYER_BUYERS)
+    stake_routes = guard = None
+    if (
+        pay_tier is PayTier.STAKE
+        and principal.kind is not PrincipalKind.HOTKEY
+        and paid_selector is not gw.selector
+    ):
+        # A stake request selected fee-free (the order its allowance is billed in); if it
+        # falls back to credit it is paid at the buyer price, so the routes it may fall back
+        # to are ordered by that price (the same frozen u).
+        try:
+            paid_routes, paid_parity = eligible(allowed, paid_selector)
+        except Exception as e:
+            log.error("selection failed (%s)", type(e).__name__)
+            return refuse(503, MSG_ROUTER_DOWN, "service_error", "selection_error")
+        stake_selected, routes, parity = routes, paid_routes, {**parity, **paid_parity}
+        buyer_routes = drop_closed_miners(gw, routes, PAYER_BUYERS)
+    else:
+        stake_selected = routes
+    if pay_tier is PayTier.STAKE and principal.kind is not PrincipalKind.HOTKEY and not auto:
+        stake_routes = drop_closed_miners(gw, stake_selected, PAYER_LOCKERS)
+        guard = cheapest_route_guard(gw, product)
+        if not guard.has_fugal_route:
+            # Check A failed: no Fugal route with a listed price for this model (its only
+            # routes report their cost after the call), or none at all. The allowance is
+            # not used on it; the request falls back as when no miner passes.
+            rec["stake_guard"] = (
+                CODE_ALLOWANCE_NO_PRICED_ROUTE
+                if guard.unpriced_routes
+                else CODE_ALLOWANCE_NO_FUGAL_ROUTE
+            )
+    if len(buyer_routes) != len(routes):
+        rec["miners_dropped"] = "pool_buyers"
+    selected = list(buyer_routes)  # the stake tier may still fall back to them
+    rail = miners_only_rail(
+        buyer_routes,
+        pay_tier=pay_tier,
+        principal_kind=principal.kind,
+        auto=auto,
+        readings=readings,
+        guard=guard,
+        stake_routes=stake_routes,
+    )
+    # The allowance pays only what the rail approved: a free request that ``admit`` turns
+    # into a paid one is paid from credit (its routes were chosen for the free tier).
+    hold.stake_ok = rail.pay_tier is PayTier.STAKE
+    # An account that never bought credit spends its allowance at miners on the allowance
+    # alone (never its starter credit): admitted against the allowance only, never split
+    # onto credit at settlement (``Exposure._paid_room``, ``SupabaseBilling._settle_stake``).
+    hold.allowance_only = hold.stake_ok and never_purchased(readings)
+    if rail.skipped is not None:
+        rec["stake_skipped"] = rail.skipped
+    if rail.rail is not None:
+        rec["rail"] = rail.rail
+    if rail.refusal == CODE_HOTKEY_NEEDS_MINER:
+        if not miners_offer(gw, product.id):
+            # No miner offers the model at all: retrying does not help (400, not 503).
+            return refuse(
+                400,
+                MSG_HOTKEY_NO_MINER_MODEL.format(model=product.id),
+                "invalid_request_error",
+                CODE_HOTKEY_NO_MINER_MODEL,
+                CODE_HOTKEY_NO_MINER_MODEL,
+            )
+        return refuse(
+            503,
+            MSG_HOTKEY_NEEDS_MINER.format(model=product.id),
+            "service_error",
+            CODE_HOTKEY_NEEDS_MINER,
+            CODE_HOTKEY_NEEDS_MINER,
+        )
+    if rail.refusal == CODE_ALLOWANCE_NOT_FOR_ROUTER:
+        return refuse(
+            402,
+            MSG_ALLOWANCE_NOT_FOR_ROUTER,
+            "insufficient_credit",
+            CODE_ALLOWANCE_NOT_FOR_ROUTER,
+            CODE_ALLOWANCE_NOT_FOR_ROUTER,
+        )
+    if rail.refusal is not None:
+        return refuse(
+            402,
+            MSG_ALLOWANCE_NEEDS_MINER.format(model=product.id),
+            "insufficient_credit",
+            CODE_ALLOWANCE_NEEDS_MINER,
+            CODE_ALLOWANCE_NEEDS_MINER,
+        )
+    if not rail.routes:
+        # A buyer whose only routes were miners, and the buyers' switch is closed: as when
+        # no supplier serves the model (503, retryable; the next epoch reopens it).
+        message = MSG_NO_ROUTE_RESTRICTED if supply.restricted else MSG_NO_ROUTE
+        return refuse(503, message, "service_error", "no_route")
+    # Always the rail's result (review of PR 88): a rail that reorders or substitutes routes
+    # must never be silently ignored.
+    routes = list(rail.routes)
+    parity = {k: v for k, v in parity.items() if any(r.route_id == k for r in routes)}
+    if rail.pay_tier is not pay_tier:
+        # The stake tier skipped (a router pick, or no miner): paid from credit.
+        pay_tier = rail.pay_tier
+        hold.pay_tier = pay_tier
+        rec["pay_tier"] = pay_tier.value
     rec["tier"] = tier.value
 
     # The journal records the tier the request was actually served under.
     served_as = dataclasses.replace(principal, tier=tier) if principal.tier != tier else principal
     plan = _plan(rec["request_id"], gw, ask, served_as, pay_tier, product, pick, routes, parity)
-    plan = dataclasses.replace(plan, purchased_ever=_purchased(readings), affinity_key=conv)
+    plan = dataclasses.replace(
+        plan,
+        purchased_ever=_purchased(readings),
+        affinity_key=conv,
+        # Rule 2: the u frozen before selection (above), used for its reservation (below)
+        # and every attempt's bill, whatever control publishes meanwhile.
+        demand_u_ppb=demand_u,
+        card_funded=card_funded,
+    )
     if free:
         # The free tier's output cap, for named models and router picks alike (release
         # 17b): a free request is admitted on an estimate of its cost, so what it is sent
@@ -1138,16 +1604,28 @@ async def _answer_held(
         # hold one (free tier, unpriceable, or the balance does not cover it). The other
         # routes may still serve it; with none left, the admit below refuses it.
         others = drop_unreserved_miners(plan.routes, reserved=False)
+        if not others and rail.rail == RAIL_STAKE and _has_credit(readings):
+            # The rail kept only miners for the allowance, and they cannot be held: as when
+            # no miner serves the model, the request goes on at the paid tier over the
+            # other routes the selector found (the allowance pays nothing).
+            others = drop_unreserved_miners(selected, reserved=False)
+            if others:
+                plan = dataclasses.replace(plan, pay_tier=PayTier.PAID)
+                hold.pay_tier, hold.stake_ok, hold.allowance_only = PayTier.PAID, False, False
+                rec.update(pay_tier=PayTier.PAID.value, stake_skipped="no_reservation")
+                rec.pop("rail", None)
         if others:
             plan = dataclasses.replace(plan, routes=tuple(others))
             rec["miners_dropped"] = "no_reservation"
             # No miner left: the reservation's input is as for any plan without one (the
             # bound is for miner routes only).
             usage = dataclasses.replace(usage, input_tokens=reserve_in)
-    if _has_miner(plan.routes) and never_purchased(readings):
+    if _has_miner(plan.routes) and never_purchased(readings) and not hold.allowance_only:
         # Starter credit (or an unknown purchase state) never reaches a miner (2026-12-13,
         # owner decision; MINERS_OPERATIONS.md section 11): free credit must not turn into
-        # miner emission. The account's first purchase opens miner routes to it.
+        # miner emission. The account's first purchase opens miner routes to it. A request
+        # paid from a lock allowance alone (``Hold.allowance_only``, tokenomics v8: the
+        # lock is enough) keeps its miners: no starter credit can reach them.
         others = [r for r in plan.routes if r.cls is not SupplierClass.MINER]
         if not others:
             return refuse(
@@ -1162,9 +1640,7 @@ async def _answer_held(
         rec["miners_dropped"] = "never_purchased"
         usage = dataclasses.replace(usage, input_tokens=reserve_in)
     try:
-        worst_cost, worst_bill = worst_case(
-            plan.routes, plan.reserve_rates, usage, gw.pricing, cache_writes=plan.cache_write_worst
-        )
+        worst_cost, worst_bill = plan_worst_case(gw, plan, usage)
         # The full worst case, for every account (a free request ``admit`` turns into a
         # paid one is held to it too): the output at the full budget; the input at the
         # account class's bound (one token per byte for an account that has never bought
@@ -1174,18 +1650,15 @@ async def _answer_held(
             input_tokens=max(usage.input_tokens, upper_in),
             output_tokens=max(usage.output_tokens, plan.max_tokens),
         )
-        full_bill = worst_case(
-            plan.routes,
-            plan.reserve_rates,
-            full,
-            gw.pricing,
-            cache_writes=plan.cache_write_worst,
-        )[1]
+        full_bill = plan_worst_case(gw, plan, full)[1]
     except Unpriceable as e:
         log.error("request %s: route %s has no price; refused", rec["request_id"], safe_id(e))
         return refuse(503, MSG_UNPRICEABLE, "service_error", "unpriceable")
     limit = gw.config.unpurchased_absorb_limit_pico
-    braked = strict and limit > 0
+    # Not for a request paid from a lock allowance alone (``Hold.allowance_only``): the brake
+    # guards the starter credit, which such a request never touches; it is held to its
+    # allowance by its reservation instead (tokenomics v8, 2026-12-19).
+    braked = strict and limit > 0 and not hold.allowance_only
     # The brake (2026-12-05, review of ba2fb42): the house absorbs what a supplier bills above
     # a never-bought account's reservation; past a small total, that account's paid requests
     # stop until it buys credit (the total is read from the journal, so a restart does not
@@ -1233,9 +1706,7 @@ async def _answer_held(
             return False
         plan = dataclasses.replace(plan, max_tokens=budget, max_tokens_applied=budget)
         usage = dataclasses.replace(usage, output_tokens=budget)
-        worst_cost, worst_bill = worst_case(
-            plan.routes, plan.reserve_rates, usage, gw.pricing, cache_writes=plan.cache_write_worst
-        )
+        worst_cost, worst_bill = plan_worst_case(gw, plan, usage)
         full_bill = worst_bill
         rec["max_tokens_fitted"] = budget
         return True
@@ -1274,7 +1745,12 @@ async def _answer_held(
         message = e.message
         if e.outcome == "worst_case" and cap is None:
             # A request without max_tokens that does not fit even at the floor.
-            message = MSG_WORST_CASE_FULL_BUDGET.format(
+            template = (
+                MSG_WORST_CASE_FULL_BUDGET_ALLOWANCE
+                if hold.allowance_only
+                else MSG_WORST_CASE_FULL_BUDGET
+            )
+            message = template.format(
                 budget=entry_budget,
                 floor=router_fit_floor(dataclasses.replace(plan, max_tokens=entry_budget)),
             )
@@ -1365,6 +1841,20 @@ async def _answer_held(
                 return refuse_paused()
             plan = dataclasses.replace(plan, routes=tuple(others))
             rec["subsidized_dropped"] = True
+    if final_tier is PayTier.STAKE:
+        # The midnight rule, part (b) (``billing.stake_window``): an allowance-funded request
+        # ends, and settles, on the UTC day it was admitted.
+        from fugal_gateway.ledger.settle import DEFAULT_BILLING_TIMEOUT_S
+
+        from .run import WATCHDOG_MARGIN_S
+
+        margin = settle_margin_s(
+            grace_s=float(gw.config.grace_s),
+            settle_timeout_s=float(getattr(gw, "settle_timeout_s", DEFAULT_BILLING_TIMEOUT_S)),
+            watchdog_s=WATCHDOG_MARGIN_S,
+        )
+        now = float(getattr(gw, "wall_clock", time.time)())
+        plan = dataclasses.replace(plan, ends_by=stake_ends_by(now, margin))
     rec.update(pay_tier=final_tier.value, reserved_pico=hold.reserved_pico or None)
     if principal.kind is PrincipalKind.API_KEY and hasattr(billing, "touch_key"):
         gw.spawn(billing.touch_key(principal))  # display bookkeeping; never blocks an answer
@@ -1385,6 +1875,45 @@ async def _answer_held(
     if ask.stream:
         return EventStream(run, frames, extra_headers)
     return await _collect(request, run, frames, extra_headers)
+
+
+def admitted_u_ppb(gw: Any) -> int | None:
+    """The demand fee's ``u`` to freeze on a request being admitted (``Gateway.
+    demand_u_ppb``): None while the fee switch is off (or a gateway that has no such
+    source), else the value serve holds now (0 when it holds none)."""
+    read = getattr(gw, "demand_u_ppb", None)
+    if not callable(read):
+        return None
+    value = read()
+    return None if value is None else int(value)
+
+
+def fee_selector(selector: Any, demand_u: int | None, card_funded: bool) -> Any:
+    """``selector`` ordering a paying request by the buyer's price at the frozen ``u``
+    (``DefaultSelector.with_demand``); the selector itself when the fee is off, ``u`` is 0
+    and no card share is in force, or it cannot (a test double)."""
+    view = getattr(selector, "with_demand", None)
+    if not callable(view):
+        return selector
+    out = view(int(demand_u or 0), card_funded)
+    # Nothing to change (``with_demand`` answered its own selector): keep the one given,
+    # which may be a wrapper around it (the buyers' view, a test's spy).
+    return selector if out is getattr(view, "__self__", None) else out
+
+
+def plan_worst_case(gw: Any, plan: Plan, usage: Usage) -> tuple[int, int]:
+    """``exposure.worst_case`` over the plan's routes, at its reserve rates and cache-write
+    worst case, with the demand fee at the ``u`` frozen on the plan (rule 2: the reservation
+    covers the bill the request will be charged, fee included). Raises ``Unpriceable``."""
+    return worst_case(
+        plan.routes,
+        plan.reserve_rates,
+        usage,
+        gw.pricing,
+        cache_writes=plan.cache_write_worst,
+        demand_u_ppb=plan.demand_u_ppb or 0,
+        card_funded=plan.card_funded,
+    )
 
 
 def router_share_budget(
@@ -1417,13 +1946,7 @@ def router_share_budget(
     if room is None:
         return budget
     try:
-        inp = worst_case(
-            plan.routes,
-            plan.reserve_rates,
-            Usage(input_tokens=input_tokens, output_tokens=0),
-            gw.pricing,
-            cache_writes=plan.cache_write_worst,
-        )[1]
+        inp = plan_worst_case(gw, plan, Usage(input_tokens=input_tokens, output_tokens=0))[1]
     except Unpriceable:
         return budget
     whole = dataclasses.replace(plan, max_tokens=budget)
@@ -1469,16 +1992,7 @@ def max_tokens_that_fit(gw: Any, plan: Plan, input_tokens: int, room_pico: int |
     def fits(n: int) -> bool:
         usage = Usage(input_tokens=input_tokens, output_tokens=n)
         try:
-            return (
-                worst_case(
-                    plan.routes,
-                    plan.reserve_rates,
-                    usage,
-                    gw.pricing,
-                    cache_writes=plan.cache_write_worst,
-                )[1]
-                <= room_pico
-            )
+            return plan_worst_case(gw, plan, usage)[1] <= room_pico
         except Unpriceable:
             return False
 
@@ -1776,9 +2290,7 @@ def _miners_coverable(
     if plan.pay_tier is PayTier.FREE:
         return False
     try:
-        _, bill = worst_case(
-            plan.routes, plan.reserve_rates, usage, gw.pricing, cache_writes=plan.cache_write_worst
-        )
+        _, bill = plan_worst_case(gw, plan, usage)
     except Unpriceable:
         return False
     return gw.exposure.covers(hold, readings=readings, read_at=read_at, worst_bill_pico=bill)

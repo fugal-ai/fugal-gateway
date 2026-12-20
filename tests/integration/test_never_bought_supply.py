@@ -10,21 +10,16 @@ suppliers."""
 
 from __future__ import annotations
 
-from datetime import timedelta
-
 import pytest
 
 from fugal_gateway import control
 from fugal_gateway.billing.exposure import worst_case
 from fugal_gateway.contracts.money import Usage
-from fugal_gateway.credits.grants import RAO_PER_ALPHA
 from fugal_gateway.handlers import run as run_module
-from fugal_gateway.handlers.credits import JOB_GRANTS
 from tests.app import world as W
-from tests.app.test_credits_support import COLD
 
-from .test_credits_miners import GRANTS_ENV, Connects
-from .world import MODEL, NETUID, build_loop
+from .test_credits_miners import GRANTS_ENV, Connects, grant_lock
+from .world import MODEL, build_loop
 
 
 @pytest.fixture
@@ -88,36 +83,38 @@ async def test_a_never_bought_account_is_kept_off_miner_routes_and_within_its_ba
         await loop.aclose()
 
 
-async def test_a_never_bought_account_on_the_stake_tier_is_held_to_the_full_budget(
+async def test_a_never_bought_account_with_an_allowance_is_held_to_the_full_budget(
     tmp_path, connects, monkeypatch
 ):
     loop = build_loop(tmp_path, env=GRANTS_ENV)
     try:
         await loop.make_active()
-        loop.sb.add_link(W.USER, COLD.ss58)
-        for back in (1, 2, 3):
-            loop.sb.set_snapshot(
-                COLD.ss58, loop.sb.today - timedelta(days=back), 100 * RAO_PER_ALPHA
-            )
-        loop.chain.set_stake(NETUID, COLD.ss58, 100 * RAO_PER_ALPHA)
         connects.chain = loop.chain
-        assert await loop.job(JOB_GRANTS)
+        await grant_lock(loop)
         loop.sb.set_usage(W.USER, 1000, 0)  # past the free tier
         loop.sb.set_credit(W.USER, 1_000_000)  # room beside the $0.50 allowance
         loop.sb.purchased = set()  # the starter credit only
         seen = plans_seen(monkeypatch)
 
+        # Never bought: no miner, and since tokenomics v8 the allowance pays miners only.
+        # The named model is paid from the (starter) credit at another supplier, held to
+        # the full budget; the allowance is not touched.
+        relayed = loop.relay_calls()
+        stake_before = loop.sb.stake_remaining(W.USER)
         named = await loop.ask(MODEL)
         assert named.status_code == 200, named.text
-        assert named.json()["fugal"]["supplier"] != "miner"  # never bought: no miner
+        assert named.json()["fugal"]["supplier"] != "miner" and loop.relay_calls() == relayed
         plan, reserved = seen[-1]
-        assert plan.pay_tier.value == "stake"
+        assert plan.pay_tier.value == "paid"
         assert reserved == full_budget_reservation(loop, plan) > 0
+        assert loop.sb.stake_remaining(W.USER) == stake_before
 
+        # The router never uses the allowance: paid from the (starter) credit, and held to
+        # the never-bought account's full budget.
         router = await loop.ask("fugal/auto")
         assert router.status_code == 200, router.text
         plan, reserved = seen[-1]
-        assert (plan.pay_tier.value, plan.max_tokens) == ("stake", 32_000)
+        assert (plan.pay_tier.value, plan.max_tokens) == ("paid", 32_000)
         assert reserved == full_budget_reservation(loop, plan)
         statistical = Usage(input_tokens=plan.reserved_input_tokens, output_tokens=10_000)
         assert reserved > worst_case(plan.routes, plan.retail, statistical, loop.gw.pricing)[1]

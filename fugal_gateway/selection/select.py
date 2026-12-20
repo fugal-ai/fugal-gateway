@@ -158,6 +158,8 @@ def expected_charge_pico(
     markup_bp: int = DEFAULT_MARKUP_BP,
     pricing: Any = None,
     usage: Usage = REFERENCE_USAGE,
+    demand_u_ppb: int = 0,
+    card_funded: bool = False,
 ) -> int | None:
     """What the BUYER would be charged for the reference request (CONTRACTS section 4):
     under ``legacy_margin`` cost times the margin, under ``market`` cost plus the class's
@@ -166,22 +168,44 @@ def expected_charge_pico(
     ``pricing`` (a ``billing.pricing.PricingConfig``): the policy and markup per class are
     read from it, exactly as the bill will be. Without it, aggregators are taken as
     ``legacy_margin`` at ``margin_milli`` and every other class as ``market`` at
-    ``markup_bp`` (the defaults)."""
+    ``markup_bp`` (the defaults), and no demand fee applies.
+
+    ``demand_u_ppb`` / ``card_funded`` (tokenomics v8, rule 2): with ``pricing``, the charge
+    as a PAYING buyer is billed it (``PricingConfig.buyer_bill``): the card share for a
+    card-funded request, then the demand fee at that ``u``, both against the official price
+    of THIS usage (the cap above). 0 / False: the fee-free charge exactly."""
     cost = expected_cost_pico(route, retail, usage)
     if cost is None:
         return None
+    official = None if retail is None else price(retail.for_input(usage.input_tokens), usage)
     if pricing is not None:
         # The billing configuration itself: the policy and the per-class markup the
         # charge will use (``billing.pricing.compute_charge``), so order and bill agree.
         if str(pricing.policy_for(route.cls)) == "legacy_margin":
-            return apply_margin(cost, pricing.margin_milli)
-        markup_bp = pricing.markup_for(route.cls)
-    elif route.cls is SupplierClass.AGGREGATOR:
+            charge = apply_margin(cost, pricing.margin_milli)
+        else:
+            charge = apply_markup(cost, pricing.markup_for(route.cls))
+            if official is not None:
+                charge = min(charge, official)
+        if not demand_u_ppb and not card_funded:
+            return charge
+        from fugal_gateway.contracts.types import PayTier
+
+        return int(
+            pricing.buyer_bill(
+                charge,
+                official,
+                PayTier.PAID,
+                demand_u_ppb=demand_u_ppb,
+                card_funded=card_funded,
+            )
+        )
+    if route.cls is SupplierClass.AGGREGATOR:
         return apply_margin(cost, margin_milli)
     charge = apply_markup(cost, markup_bp)
-    if retail is None:
+    if official is None:
         return charge
-    return min(charge, price(retail.for_input(usage.input_tokens), usage))
+    return min(charge, official)
 
 
 class DefaultSelector:
@@ -266,6 +290,27 @@ class DefaultSelector:
             head = ordered[0]
             ordered = [head] + ([pinned] if pinned in ordered[1:] else [])
         return ordered
+
+    def with_demand(self, demand_u_ppb: int, card_funded: bool) -> DefaultSelector:
+        """The same selector ordering routes by what a PAYING buyer would be charged with
+        the demand fee at ``demand_u_ppb`` (the value frozen on the request) and, for a
+        card-funded request, the card share (tokenomics v8, rule 2; ``order_amount``).
+        Itself when neither can change a charge (u 0, no card share in force)."""
+        import copy
+
+        card = bool(card_funded) and bool(getattr(self._pricing, "card_fee_bps", 0))
+        if not demand_u_ppb and not card:
+            return self
+        other = copy.copy(self)
+        other._demand_u_ppb = int(demand_u_ppb)
+        other._card_funded = bool(card_funded)
+        other._plain = getattr(self, "_plain", None) or self  # the fee-free selector
+        return other
+
+    @property
+    def fee_aware(self) -> bool:
+        """Whether this selector's order key carries the demand fee or the card share."""
+        return bool(getattr(self, "_demand_u_ppb", 0) or getattr(self, "_card_funded", False))
 
     def with_health(self, health: Health) -> DefaultSelector:
         """The same selector reading another health registry (the public price feed uses an
@@ -596,7 +641,15 @@ class DefaultSelector:
         """The amount routes are ordered by, cheapest first: the buyer's expected charge
         for this request (``inp.expected_usage``; without it the reference request, one
         million input plus one million output tokens), or on the free tier what the route
-        costs us (every charge there is zero). ``warm_bp``: the share of the input this
+        costs us (every charge there is zero). With the demand fee (tokenomics v8, rule 2;
+        a selector made by ``with_demand``) the charge includes the fee at the request's
+        frozen ``u`` (and the card share), each route at the usage it is scored on and
+        against the official price of THAT usage: so the route put first is the one with
+        the lowest expected BUYER price given what selection knows (the expected usage, the
+        warm route's cache share, the reliability penalty applied on top as before). Not
+        guaranteed: that the actual answer's usage, and so the actual bill, keeps the same
+        order. ``base_amount`` (the fee-free charge) breaks ties, so with ``u`` 0 the order
+        is exactly the fee-free one. ``warm_bp``: the share of the input this
         route is expected to read from its prompt cache (the conversation's own route,
         2026-12-13); every other route is taken as cold. None when unknown (sorted after
         every priced route)."""
@@ -617,7 +670,23 @@ class DefaultSelector:
             markup_bp=self._markup_bp,
             pricing=self._pricing,
             usage=usage,
+            demand_u_ppb=getattr(self, "_demand_u_ppb", 0),
+            card_funded=getattr(self, "_card_funded", False),
         )
+
+    def base_amount(self, r: SupplierRoute, inp: SelectionInput, *, warm_bp: int = 0) -> int | None:
+        """``order_amount`` without the demand fee and the card share: the tie-break
+        after it, and the whole key while ``u`` is 0."""
+        if not self.fee_aware:
+            return self.order_amount(r, inp, warm_bp=warm_bp)
+        plain = getattr(self, "_plain", None)
+        if plain is None or plain.fee_aware:
+            import copy
+
+            plain = copy.copy(self)
+            plain._demand_u_ppb, plain._card_funded, plain._plain = 0, False, None
+            self._plain = plain  # made once per fee-aware selector, not per call
+        return plain.order_amount(r, inp, warm_bp=warm_bp)
 
     def router_could_serve(self, inp: SelectionInput) -> bool:
         """Whether ANY pick could be served under ``inp``'s restrictions (decidable before
@@ -754,13 +823,31 @@ class DefaultSelector:
                 and v > SLOW_FACTOR * median
             )
 
-        def key(r: SupplierRoute) -> tuple[bool, bool, bool, bool, int, tuple[int, str, int, int]]:
-            own = affinity is not None and r.route_id == affinity.route_id
-            amount = self.order_amount(r, inp, warm_bp=warm_bp if own else 0)
+        fee = self.fee_aware
+
+        def penalised(amount: int | None, r: SupplierRoute) -> int | None:
             if amount is not None and r.reliability_fail_bp:
-                amount = amount * (10_000 + min(r.reliability_fail_bp, 10_000)) // 10_000
+                return amount * (10_000 + min(r.reliability_fail_bp, 10_000)) // 10_000
+            return amount
+
+        def key(
+            r: SupplierRoute,
+        ) -> tuple[bool, bool, bool, bool, int, int, tuple[int, str, int, int]]:
+            own = affinity is not None and r.route_id == affinity.route_id
+            warm = warm_bp if own else 0
+            amount = penalised(self.order_amount(r, inp, warm_bp=warm), r)
+            # The fee-free amount breaks ties (rule 2): ``amount`` itself while no fee is set.
+            base = penalised(self.base_amount(r, inp, warm_bp=warm), r) if fee else amount
             drops = caching and not carries[r.route_id]
-            return (saturated[r.route_id], drops, poor(r), amount is None, amount or 0, tie(r))
+            return (
+                saturated[r.route_id],
+                drops,
+                poor(r),
+                amount is None,
+                amount or 0,
+                base or 0,
+                tie(r),
+            )
 
         # Miners: one entry per worker, its cheapest route (the affinity route if it has one).
         best: dict[tuple[str | None, str | None], SupplierRoute] = {}

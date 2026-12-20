@@ -72,7 +72,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
@@ -443,6 +443,21 @@ class Plan:
     # ``billing.subsidy``): the worst case of its subsidized routes, released once its
     # accounts are written (``Run._release_subsidy``). 0: none held (no subsidized route).
     subsidy_held_pico: int = 0
+    # When the whole request must have ended, in unix seconds (wall clock), or None: no
+    # limit but each attempt's own cap. Set for a request paid from a stake allowance
+    # (tokenomics v8, ``billing.stake_window.stake_ends_by``): it must finish, and settle,
+    # on the UTC day it was admitted, so every attempt is cut at this instant at the latest
+    # (as a timed-out stream is cut, billed for what was delivered) and no attempt starts
+    # after it.
+    ends_by: float | None = None
+    # The demand fee (tokenomics v8, rule 2; ``billing.demand_fee``): the ``u`` (parts per
+    # billion) this request was ADMITTED with, frozen here and used for its reservation and
+    # for every attempt's bill, and recorded in the journal (``demand_u_ppb``). None: the fee
+    # switch (FUGAL_GATEWAY_DEMAND_FEE) is off, which bills as 0 and records NULL.
+    demand_u_ppb: int | None = None
+    # Whether card credit pays the request (a user's session or API key, not a hotkey
+    # wallet): the card share (FUGAL_CARD_FEE_BPS, 0 by default) applies only then.
+    card_funded: bool = False
 
     @property
     def reserve_rates(self) -> PriceRow | None:
@@ -474,6 +489,27 @@ class Plan:
             cache_control=self.cache_control,
             affinity_key=self.affinity_key,
         )
+
+
+def _journal_open(gw: Any, plan: Plan) -> Callable[[JournalOpen], None]:
+    """``gw.journal_open`` for this plan: with the fee switch on (``plan.demand_u_ppb`` not
+    None) the ``u`` the request was admitted with is recorded on the row at open (the
+    journal's additive ``demand_u_ppb``), so every bill can be re-derived."""
+    if plan.demand_u_ppb is None:
+        return gw.journal_open
+    return partial(gw.journal_open, demand_u_ppb=plan.demand_u_ppb)
+
+
+def _held_bill(decision: Bill, billed: int) -> Bill:
+    """``decision`` billed ``billed`` (held to the reservation). A miner's earning is held
+    to it too (2026-12-19): never more than the bill, the rule the journal enforces, as
+    ``capped_miner_charge`` does; the epoch then scales it by what was collected."""
+    charge = dataclasses.replace(
+        decision.charge,
+        bill_pico=billed,
+        miner_earn_pico=min(decision.charge.miner_earn_pico, billed),
+    )
+    return dataclasses.replace(decision, charge=charge, fee_pico=min(decision.fee_pico, billed))
 
 
 # The most supplier calls one request makes before it fails (2026-12-13): every route the
@@ -570,6 +606,9 @@ class Attempt:
     supplier_broke: bool = False
     # On a disconnect the call is cancelled at the supplier (``Run._cancels``).
     cancel_mode: bool = False
+    # This attempt's time cap in seconds: the run's ``attempt_cap_s``, or less when the plan
+    # must end by a set instant (``Plan.ends_by``).
+    cap_s: float = 0.0
 
 
 # --------------------------------------------------------------------------- the run
@@ -594,6 +633,7 @@ class Run:
         # route was tried (``ErrorKind.ROUTE_REJECTED``).
         self._rejected_routes: list[SupplierRoute] = []
         self._cap_s = float(gw.attempt_cap_s)
+        self._wall = getattr(gw, "wall_clock", time.time)
         # What this request's attempts have been billed so far (picodollars): an account
         # that has never bought credit is billed at most its reservation in all
         # (``_held_to_reservation``).
@@ -794,6 +834,12 @@ class Run:
                 # called without that hold on the day's allowance (billing.subsidy).
                 log.error("request %s: subsidized route without a hold skipped", plan.request_id)
                 continue
+            if plan.ends_by is not None and self._left_s() <= 0:
+                # A stake-tier request past the instant it must have ended by (its UTC day's
+                # settlement margin, ``Plan.ends_by``): no new attempt.
+                log.warning("request %s: no time left today; no more fallbacks", plan.request_id)
+                rec["ends_by_reached"] = True
+                break
             # A supplier call is about to be made: the slot stays until it is read out.
             self._supplier_idle = False
             tried += 1
@@ -819,7 +865,7 @@ class Run:
             )
             try:
                 await asyncio.to_thread(
-                    gw.journal_open,
+                    _journal_open(gw, plan),
                     JournalOpen(
                         request_id=attempt.journal_id,
                         principal=plan.principal,
@@ -1020,26 +1066,29 @@ class Run:
 
         Returns the decision and the amount this attempt adds to such an account's BRAKE
         (2026-12-06; review 2, F3/F6, the owner's rule). What the house absorbs on the
-        attempt is the larger of the supplier's cost and the bill the pricing computed, less
-        what the account is billed; all of it is recorded (``absorbed_pico`` on the log
-        line, the operator ``/health`` window). The brake counts only ``absorbed -
-        max(1 micro-dollar, r x billed)`` when positive (``ABSORB_TOLERANCE_RATIO_BP``), and
-        nothing on an outcome the buyer cannot cause (``brake_counts``). 0 for every other
-        account."""
+        attempt is the larger of the supplier's cost and the bill the pricing computed
+        WITHOUT the demand fee and the card share (``Bill.fee_pico``: margin, never a loss;
+        tokenomics v8 rule 2), less what the account is billed; all of it is recorded
+        (``absorbed_pico`` on the log line, the operator ``/health`` window). The brake
+        counts only ``absorbed - max(1 micro-dollar, r x billed)`` when positive
+        (``ABSORB_TOLERANCE_RATIO_BP``), and nothing on an outcome the buyer cannot cause
+        (``brake_counts``). 0 for every other account."""
         if not isinstance(decision, Bill):
             return decision, 0
         plan = self.plan
         hold = plan.hold
         strict = (
             plan.purchased_ever is not True
-            and plan.pay_tier is not PayTier.FREE
+            and plan.pay_tier not in (PayTier.FREE, PayTier.STAKE)
             and hold is not None
             and getattr(hold, "admitted", False)
         )
         # An account whose settlement collects in full or is refused (a hotkey wallet; the
         # stake tier) is billed at most its reservation too, which admission checked fits
         # its balance: it pays what was held and any excess is recorded (2026-12-16,
-        # security review). No brake: these accounts have bought credit.
+        # security review). No brake: these accounts have bought credit, or (the stake tier
+        # of an account that never has, tokenomics v8) are paid from a lock allowance alone,
+        # which the brake on starter credit does not guard.
         all_or_nothing = (
             not strict
             and (
@@ -1057,27 +1106,21 @@ class Run:
         over = max(0, bill - room)
         billed = bill - over
         self._billed_pico += billed
+        # The demand fee and the card share in this bill (rule 2), taken before any hold.
+        fee = min(int(getattr(decision, "fee_pico", 0) or 0), bill)
+        if over:
+            Run._note_over(self, attempt, route, decision, over, bill)
+            decision = _held_bill(decision, billed)
         if all_or_nothing:
-            if over:
-                log.warning(
-                    "request %s route %s: billed above the reservation of an account that "
-                    "settles in full or not at all; held to it, the house absorbs %d "
-                    "picodollars",
-                    attempt.journal_id,
-                    route.route_id,
-                    over,
-                )
-                self.record["over_reservation_pico"] = (
-                    self.record.get("over_reservation_pico", 0) + over
-                )
-                self.gw.note_anomaly("bill_over_reservation", over)
-                charge = dataclasses.replace(decision.charge, bill_pico=billed)
-                decision = dataclasses.replace(decision, charge=charge)
             return decision, 0
         # On a subsidized route the cost above the bill is the subsidy, paid from the day's
         # allowance (``billing.subsidy``), never the account's brake.
-        cost = bill if getattr(route, "subsidized", False) else int(decision.charge.cost_pico)
-        absorbed = max(bill, cost) - billed
+        # Against the bill WITHOUT the demand fee and the card share (rule 2): those are
+        # margin, so an uncollected fee is never a house loss, never counts toward a
+        # never-bought account's brake, and never inflates the /health absorbed figures.
+        fee_free = bill - fee
+        cost = fee_free if getattr(route, "subsidized", False) else int(decision.charge.cost_pico)
+        absorbed = max(fee_free, cost) - billed
         counted = 0
         if absorbed > 0:
             self.record["absorbed_pico"] = self.record.get("absorbed_pico", 0) + absorbed
@@ -1089,21 +1132,34 @@ class Run:
                     self.record.get("absorbed_counted_pico", 0) + counted
                 )
             self._absorbed_full += absorbed
-        if over:
-            log.warning(
-                "request %s route %s: billed above the reservation of an account that has "
-                "never bought credit; held to it, the house absorbs %d picodollars",
-                attempt.journal_id,
-                route.route_id,
-                over,
-            )
-            self.record["over_reservation_pico"] = (
-                self.record.get("over_reservation_pico", 0) + over
-            )
-            self.gw.note_anomaly("bill_over_reservation", over)
-            charge = dataclasses.replace(decision.charge, bill_pico=billed)
-            decision = dataclasses.replace(decision, charge=charge)
         return decision, counted
+
+    def _note_over(
+        self, attempt: Attempt, route: SupplierRoute, decision: Bill, over: int, bill: int
+    ) -> None:
+        """A bill held to the reservation by ``over`` picodollars. The demand fee and the
+        card share are the top of the bill (rule 2: margin, never a cost), so the part held
+        back up to them is recorded apart (``over_reservation_fee_pico``) and only the rest
+        is what the house absorbs (``over_reservation_pico``, the ``bill_over_reservation``
+        anomaly), as the absorbed figures are measured against the fee-free bill."""
+        fee = min(int(getattr(decision, "fee_pico", 0) or 0), bill)
+        lost = max(0, over - fee)
+        fee_held = over - lost
+        if fee_held:
+            self.record["over_reservation_fee_pico"] = (
+                self.record.get("over_reservation_fee_pico", 0) + fee_held
+            )
+        if not lost:
+            return
+        log.warning(
+            "request %s route %s: billed above the reservation (fee-free part); held to it, "
+            "the house absorbs %d picodollars",
+            attempt.journal_id,
+            route.route_id,
+            lost,
+        )
+        self.record["over_reservation_pico"] = self.record.get("over_reservation_pico", 0) + lost
+        self.gw.note_anomaly("bill_over_reservation", lost)
 
     def brake_counts(self, attempt: Attempt, decision: Bill) -> bool:
         """Whether what the house absorbs on this attempt may count toward a never-bought
@@ -1165,6 +1221,7 @@ class Run:
         # review 5): on a disconnect the call is closed at once (no grace, no read to the
         # end); ``_on_result`` then settles on the supplier's own usage of it.
         attempt.cancel_mode = self._cancels(supplier, attempt.route)
+        attempt.cap_s = cap = self._attempt_cap_s()
         relay = Relay(
             supplier,
             attempt.route,
@@ -1178,19 +1235,19 @@ class Run:
             # the attempt's cap), not only a verdict route: the supplier's real usage is then
             # billed (review 4, C1: a buyer who walks away gets no discount), and the running
             # slot stays taken while a supplier call is in flight.
-            hold_until=None if attempt.cancel_mode else loop.time() + self._cap_s,
+            hold_until=None if attempt.cancel_mode else loop.time() + cap,
         )
         attempt.relay = relay
         self._attempt = attempt
         if self._gone:  # they left while the journal row was being written
             relay.client_gone()
-        timer = loop.call_later(self._cap_s, self._expire, attempt)
+        timer = loop.call_later(cap, self._expire, attempt)
         called_at = time.monotonic()
         # The watchdog (review 3): no attempt outlives its cap plus the grace read and a
         # margin, whatever the relay does. Past it the attempt is abandoned (``_serve``),
         # its journal row closed, and the run ends, so its running slot and reservation are
         # given back (``_drive``) instead of being held until a restart.
-        watchdog = self._cap_s + float(gw.config.grace_s) + WATCHDOG_MARGIN_S
+        watchdog = cap + float(gw.config.grace_s) + WATCHDOG_MARGIN_S
         try:
             async with asyncio.timeout(watchdog):
                 async with contextlib.aclosing(relay.deltas()) as deltas:
@@ -1290,6 +1347,17 @@ class Run:
             )
         )
 
+    def _left_s(self) -> float:
+        """Seconds until ``Plan.ends_by`` (wall clock); infinite with none."""
+        if self.plan.ends_by is None:
+            return float("inf")
+        return float(self.plan.ends_by) - float(self._wall())
+
+    def _attempt_cap_s(self) -> float:
+        """The next attempt's time cap: the run's own, or what is left until the plan must
+        have ended (``Plan.ends_by``), whichever is shorter (at least 1 ms)."""
+        return max(0.001, min(self._cap_s, self._left_s()))
+
     def _expire(self, attempt: Attempt) -> None:
         if attempt.decided.done() or attempt.relay is None:
             return
@@ -1297,7 +1365,7 @@ class Run:
             "request %s route %s: cut off after %.0fs, before its journal row's deadline",
             attempt.journal_id,
             attempt.route.route_id,
-            self._cap_s,
+            attempt.cap_s or self._cap_s,
         )
         attempt.timed_out = True
         attempt.relay.client_gone()
@@ -1393,6 +1461,8 @@ class Run:
                 bill_usage=bill_usage,
                 cache_requested=plan.cache_requested,
                 purchased_ever=plan.purchased_ever,
+                demand_u_ppb=plan.demand_u_ppb or 0,
+                card_funded=plan.card_funded,
             )
         except Exception as e:
             log.error(

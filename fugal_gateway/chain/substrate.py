@@ -2,20 +2,24 @@
 
 The control process pins ``bittensor==10.5.0``. It is imported lazily, in ``connect``,
 so this module (and everything that imports it) loads without the SDK. All chain access
-goes through five methods of the SDK's ``subtensor.substrate`` object
+goes through seven methods of the SDK's ``subtensor.substrate`` object
 (``async_substrate_interface.SubstrateInterface``):
 
     get_chain_finalised_head() -> hash          get_block_number(hash) -> int
     get_block_hash(number) -> hash
     query(module, storage_function, params, block_hash=...) -> object with .value
-    runtime_call(api, method, params, block_hash) -> object with .value
+    runtime_call(api, method, params, block_hash) -> object with .value (or the value)
+    query_map(module, storage_function, params, block_hash=..., page_size=...)
+        -> iterable of (key, value), paged by the SDK
+    rpc_request("state_getStorage", [raw key, hash]) -> {"result": hex or None}
 
 Every read takes a block NUMBER, resolves it to that block's hash once, and passes the
 hash to every query, so all values in one answer come from one state.
 
-NOT VERIFIED AGAINST A LIVE CHAIN FROM THIS PACKAGE. It was written from the runtime
-source and is tested against a stub with recorded-SHAPE responses
-(``tests/chain/test_substrate.py``). See "Unverified" at the end.
+Written from the runtime source and tested against a stub with recorded-SHAPE responses
+(``tests/chain/test_substrate.py``). The lock reads and the stake-availability call were
+read from finney on 2026-12-19 (see "Conviction locks"); the rest is listed under
+"Unverified" at the end.
 
 The pool inputs: the rules shared with the validator
 ====================================================
@@ -103,12 +107,60 @@ Other reads
                    lock rolled forward to that block (``staking/lock.rs`` line 663). A
                    subnet with no stake and no lock is left out of the answer: both are 0.
 
+Conviction locks (the stake allowance, tokenomics v8)
+=====================================================
+Runtime source: subtensor ``origin/mainnet`` (2ef149c0960e); ``pallets/subtensor/src/``.
+
+``subnet_lock_state``
+    ``SubnetOwner[netuid]`` and ``SubnetOwnerHotkey[netuid]`` (``StorageMap<Identity,
+    NetUid, AccountId>``, ValueQuery, ``lib.rs``); ``TotalAlphaStaked[netuid]``
+    (``StorageMap<Identity, NetUid, AlphaBalance>``, ValueQuery, ``lib.rs``), all alpha
+    staked on the subnet, NOT ``SubnetAlphaOut`` (which still counts burned alpha). While
+    the chain's paged backfill of ``TotalAlphaStaked`` runs, its cursor
+    ``TotalAlphaStakedMigration`` (a ``#[storage_alias]`` StorageValue, so it is not in the
+    metadata: read by its raw key, ``TOTAL_ALPHA_STAKED_MIGRATION_KEY``) exists and the
+    total is not final (``migrations/migrate_total_alpha_staked.rs``): the read fails with
+    ``ChainDataUnavailable`` rather than give a wrong number.
+    The locks pointed at the owner hotkey: ``LockingColdkeys`` (``StorageNMap`` keyed
+    (Identity NetUid, Blake2_128Concat hotkey, Blake2_128Concat coldkey) to ``()``, the
+    reverse index the runtime keeps beside ``Lock`` in ``staking/lock.rs``
+    ``insert_lock_state``) iterated with the prefix (netuid, owner hotkey), then the
+    stake-availability runtime call for those coldkeys, in batches of
+    ``AVAILABILITY_BATCH``, at the same block hash; ``locked`` is each lock rolled forward
+    to that block. A coldkey has at most one lock per subnet (``do_lock_stake`` refuses a
+    second hotkey: ``LockHotkeyMismatch``), so a coldkey in that index has its whole
+    ``locked`` pointed at the owner hotkey.
+
+``owner_locked_alpha_rao``
+    0 unless ``Lock[(coldkey, netuid, owner_hotkey)]`` exists (``StorageNMap`` keyed
+    (Blake2_128Concat coldkey, Identity NetUid, Blake2_128Concat hotkey) to
+    ``LockState``, OptionQuery); then the runtime's ``locked`` for the coldkey.
+
+Read from finney (read-only) at block 9,756,167 on 2026-12-19: the shapes recorded in
+``tests/chain/test_substrate.py`` (``FINNEY_LOCKS``). ``query_map`` with a two-key prefix
+yields the remaining key (the coldkey) as an SS58 string; the runtime call answers a dict
+keyed by SS58 coldkey, then by integer netuid; the migration cursor read as absent.
+
+The subnet's TAO (the public tokenomics feed)
+=============================================
+Runtime source: subtensor ``origin/mainnet`` (2ef149c0960e), ``pallets/subtensor/src/lib.rs``.
+
+``subnet_tao``
+    ``SubnetTAO[netuid]`` (the TAO in the subnet's pool), ``SubnetTaoInEmission[netuid]``
+    (the TAO injected into the pool on the last block, at the pool's price) and
+    ``SubnetExcessTao[netuid]`` (the TAO the chain swapped for alpha on the last block), all
+    ``StorageMap<Identity, NetUid, TaoBalance>``, ValueQuery, default 0; ``TaoBalance`` is a
+    u64 count of rao (1e-9 TAO). And ``RecycleOrBurn[netuid]`` (``RecycleOrBurnEnum``,
+    ValueQuery, default ``Burn``): whether miner emission sent to the owner's UID is burned
+    or recycled. All read at one block hash. A missing value is refused (a ValueQuery always
+    answers), never read as 0. Read from finney (read-only) at block 9,756,693 on
+    2026-12-19: the three amounts decode as a plain ``int`` (``SubnetTAO[70]`` =
+    265,861,768,852; ``SubnetTaoInEmission[70]`` = 59,814; ``SubnetExcessTao[70]`` = 0, and
+    493,987 for netuid 1) and ``RecycleOrBurn[70]`` as the text ``"Burn"``; recorded in
+    ``tests/chain/test_substrate.py`` (``FINNEY_SUBNET_TAO``).
+
 Unverified (needs a live node)
 ==============================
-- the stake-availability runtime call: how the SDK wants ``Vec<AccountId32>`` and
-  ``Option<Vec<NetUid>>`` passed (here: a list holding the SS58 address and a list
-  holding the netuid) and how it nests the ``BTreeMap`` of ``BTreeMap`` it returns (a
-  mapping and a list of pairs are both accepted);
 - ``GammaSpent`` and ``Uids`` decoding as a plain ``int``;
 - the pool-input shapes are the ones the validator lane reports confirming with a
   read-only storage query; nothing in THIS package has read them from a node;
@@ -123,7 +175,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from .reader import Head, PoolInputs
+from . import keys
+from .reader import Head, PoolInputs, SubnetLockState, SubnetTao
 
 PALLET = "SubtensorModule"
 EMISSION_WEIGHT_ONE = 2**64 - 1
@@ -133,6 +186,13 @@ MOVING_PRICE_FRACTION_BITS = 32
 TAO_USD_PRICE_MAX_AGE = 300
 TAO_USD_PRICE_MAX_STEP_PPB = 66_000
 _U64_MAX = 2**64 - 1
+# twox128("SubtensorModule") ++ twox128("TotalAlphaStakedMigration"): the raw storage key of
+# the TotalAlphaStaked backfill cursor (a storage alias, absent from the metadata).
+TOTAL_ALPHA_STAKED_MIGRATION_KEY = (
+    "0x658faa385070e074c85bf6b568cf05555d7c12a3d71359f242a5e404830b1aee"
+)
+AVAILABILITY_BATCH = 128  # coldkeys per stake-availability runtime call
+LOCKING_PAGE = 500  # keys per page when iterating LockingColdkeys
 
 # Keys the validator requires in epoch_summary.sources, and the rule's name.
 SOURCE_SPOT = "price_alpha_spot_ppb"
@@ -173,6 +233,20 @@ class Substrate(Protocol):
 
     def runtime_call(self, api: str, method: str, params: list, block_hash: str) -> Any: ...
 
+    def query_map(
+        self,
+        module: str,
+        storage_function: str,
+        params: list | None = None,
+        *,
+        block_hash: str,
+        page_size: int = 100,
+    ) -> Iterable[tuple[Any, Any]]:
+        """Every (remaining key, value) under the prefix ``params``, paged by the SDK."""
+        ...
+
+    def rpc_request(self, method: str, params: list) -> Any: ...
+
 
 def _value(obj: Any) -> Any:
     return getattr(obj, "value", obj)
@@ -197,6 +271,47 @@ def _pairs(v: Any, what: str) -> Iterable[tuple[Any, Any]]:
     if isinstance(v, list | tuple) and all(isinstance(p, list | tuple) and len(p) == 2 for p in v):
         return [(p[0], p[1]) for p in v]
     raise ChainReadError(f"{what}: expected a map, got {type(v).__name__}")
+
+
+def _account(v: Any, what: str) -> str:
+    """An AccountId the SDK decoded: an SS58 address (checksum and prefix checked)."""
+    if not isinstance(v, str):
+        raise ChainReadError(f"{what}: expected an SS58 address, got {type(v).__name__}")
+    try:
+        keys.ss58_decode(v)
+    except keys.KeyError_:
+        raise ChainReadError(f"{what}: not an SS58 address") from None
+    return v
+
+
+def _coldkey_key(k: Any) -> str:
+    """A coldkey as a map key in a runtime answer: an SS58 address, or its 32 bytes."""
+    k = _value(k)
+    if isinstance(k, list | tuple) and len(k) == 32 and all(isinstance(b, int) for b in k):
+        k = bytes(k)
+    if isinstance(k, bytes | bytearray) and len(k) == 32:
+        return keys.ss58_encode(bytes(k))
+    return _account(k, "stake availability coldkey")
+
+
+def _map_key(k: Any) -> str:
+    """The remaining key of a one-key-left ``query_map`` entry: the SDK yields it bare or
+    as a one-item list."""
+    if isinstance(k, list | tuple) and len(k) == 1:
+        k = _value(k[0])
+    return _account(k, "LockingColdkeys key")
+
+
+def recycle_or_burn(v: Any) -> str:
+    """``RecycleOrBurnEnum`` as the SDK decodes a unit enum (``"Burn"``, or a one-key map
+    ``{"Burn": None}``): ``"burn"`` or ``"recycle"``. Anything else is an error."""
+    if isinstance(v, Mapping) and len(v) == 1:
+        (v,) = v.keys()
+    if v == "Burn":
+        return "burn"
+    if v == "Recycle":
+        return "recycle"
+    raise ChainReadError("RecycleOrBurn: expected Burn or Recycle")
 
 
 def miner_share_ppb(weights: Any) -> int:
@@ -315,32 +430,123 @@ class SubstrateChainReader:
         v = self._query("Uids", [netuid, hotkey], self.block_hash(block))
         return None if v is None else _uint(v, "Uids")
 
-    def _availability(self, netuid: int, coldkey: str, block: int) -> tuple[int, int]:
-        v = self._runtime(
-            "StakeInfoRuntimeApi",
-            "get_stake_availability_for_coldkeys",
-            [[coldkey], [netuid]],
-            self.block_hash(block),
-        )
-        outer = list(_pairs(v, "stake availability"))
-        if len(outer) > 1:
-            raise ChainReadError("stake availability: asked for one coldkey, got several")
-        for _coldkey, per_subnet in outer:
-            for key, entry in _pairs(per_subnet, "stake availability"):
-                if _uint(_value(key), "stake availability netuid") == netuid:
-                    if not isinstance(entry, Mapping):
-                        raise ChainReadError("stake availability: entry is not a struct")
-                    return (
-                        _uint(_value(entry.get("total")), "stake total"),
-                        _uint(_value(entry.get("locked")), "stake locked"),
+    def _query_map(self, item: str, params: list, block_hash: str) -> list[tuple[Any, Any]]:
+        def fetch() -> list[tuple[Any, Any]]:
+            return [
+                (_value(k), _value(v))
+                for k, v in self._s.query_map(
+                    PALLET, item, params, block_hash=block_hash, page_size=LOCKING_PAGE
+                )
+            ]
+
+        return self._call(f"{PALLET}.{item} (map)", fetch)
+
+    def _storage_exists(self, key: str, block_hash: str, what: str) -> bool:
+        """Whether a raw storage key holds a value at the block."""
+        out = self._call(what, self._s.rpc_request, "state_getStorage", [key, block_hash])
+        if isinstance(out, Mapping):
+            if out.get("error") is not None:
+                raise ChainReadError(f"{what}: the node refused the read")
+            out = out.get("result")
+        if out is None:
+            return False
+        if isinstance(out, str) and out.startswith("0x"):
+            return True
+        raise ChainReadError(f"{what}: expected hex storage or nothing")
+
+    def _availability_many(
+        self, netuid: int, coldkeys: list[str], block_hash: str
+    ) -> dict[str, tuple[int, int]]:
+        """(total, locked) on the subnet for each coldkey, from the stake-availability
+        runtime call in batches, all at one block hash. A coldkey the runtime leaves out
+        (no stake and no lock on the subnet) reads (0, 0)."""
+        out = {ck: (0, 0) for ck in coldkeys}
+        for start in range(0, len(coldkeys), AVAILABILITY_BATCH):
+            batch = coldkeys[start : start + AVAILABILITY_BATCH]
+            v = self._runtime(
+                "StakeInfoRuntimeApi",
+                "get_stake_availability_for_coldkeys",
+                [list(batch), [netuid]],
+                block_hash,
+            )
+            asked = set(batch)
+            answers = list(_pairs(v, "stake availability"))
+            if len(batch) == 1 and len(answers) > 1:
+                raise ChainReadError("stake availability: asked for one coldkey, got several")
+            for coldkey, per_subnet in answers:
+                # One coldkey asked: the one answer is its (the SDK may give the key as an
+                # address or as raw bytes). Several: each answer must name one asked for.
+                ck = batch[0] if len(batch) == 1 else _coldkey_key(coldkey)
+                if ck not in asked:
+                    raise ChainReadError(
+                        "stake availability: an answer for a coldkey not asked for"
                     )
-        return 0, 0  # the runtime leaves out subnets with no stake and no lock
+                for key, entry in _pairs(per_subnet, "stake availability"):
+                    if _uint(_value(key), "stake availability netuid") == netuid:
+                        if not isinstance(entry, Mapping):
+                            raise ChainReadError("stake availability: entry is not a struct")
+                        out[ck] = (
+                            _uint(_value(entry.get("total")), "stake total"),
+                            _uint(_value(entry.get("locked")), "stake locked"),
+                        )
+        return out
+
+    def _availability(self, netuid: int, coldkey: str, block: int) -> tuple[int, int]:
+        return self._availability_many(netuid, [coldkey], self.block_hash(block))[coldkey]
 
     def stake_alpha_rao(self, netuid: int, coldkey: str, block: int) -> int:
         return self._availability(netuid, coldkey, block)[0]
 
     def locked_alpha_rao(self, netuid: int, coldkey: str, block: int) -> int:
         return self._availability(netuid, coldkey, block)[1]
+
+    def owner_locked_alpha_rao(
+        self, netuid: int, coldkey: str, owner_hotkey: str, block: int
+    ) -> int:
+        at = self.block_hash(block)
+        if self._query("Lock", [coldkey, netuid, owner_hotkey], at) is None:
+            return 0  # no lock on the subnet, or one pointed at another hotkey
+        return self._availability_many(netuid, [coldkey], at)[coldkey][1]
+
+    def subnet_lock_state(self, netuid: int, block: int) -> SubnetLockState:
+        at = self.block_hash(block)
+        if self._storage_exists(TOTAL_ALPHA_STAKED_MIGRATION_KEY, at, "TotalAlphaStakedMigration"):
+            raise ChainDataUnavailable(
+                f"the chain's TotalAlphaStaked backfill is still running at block {block}: "
+                "the total is not final"
+            )
+        owner = _account(self._query("SubnetOwner", [netuid], at), "SubnetOwner")
+        hotkey = _account(self._query("SubnetOwnerHotkey", [netuid], at), "SubnetOwnerHotkey")
+        total = _uint(self._query("TotalAlphaStaked", [netuid], at), "TotalAlphaStaked")
+        coldkeys = sorted(
+            {_map_key(k) for k, _ in self._query_map("LockingColdkeys", [netuid, hotkey], at)}
+        )
+        avail = self._availability_many(netuid, coldkeys, at)
+        locks = {ck: avail[ck][1] for ck in coldkeys}
+        return SubnetLockState(
+            block=block,
+            subnet_owner_coldkey=owner,
+            subnet_owner_hotkey=hotkey,
+            total_alpha_staked_rao=total,
+            total_owner_hotkey_locked_rao=sum(locks.values()),
+            owner_locks=locks,
+        )
+
+    def subnet_tao(self, netuid: int, block: int) -> SubnetTao:
+        at = self.block_hash(block)
+        values = {}
+        for item in ("SubnetTAO", "SubnetTaoInEmission", "SubnetExcessTao"):
+            v = self._query(item, [netuid], at)
+            if v is None:
+                raise ChainReadError(f"{item}: no value (a ValueQuery always answers)")
+            values[item] = _uint(v, item)
+        return SubnetTao(
+            block=block,
+            pool_tao_rao=values["SubnetTAO"],
+            tao_in_emission_rao=values["SubnetTaoInEmission"],
+            tao_excess_rao=values["SubnetExcessTao"],
+            recycle_or_burn=recycle_or_burn(self._query("RecycleOrBurn", [netuid], at)),
+        )
 
     def gamma_spent(
         self, netuid: int, service_hotkey: str, customer_hotkey: str, block: int
@@ -390,6 +596,8 @@ class SubstrateChainReader:
             mech_split_u16=split,
             alpha_price_tao_ppb=max(spot, moving),
             tao_usd_micro=tao_usd // 1000,
+            alpha_price_spot_ppb=spot,
+            alpha_price_moving_ppb=moving,
             sources={
                 SOURCE_SPOT: str(spot),
                 SOURCE_MOVING: str(moving),

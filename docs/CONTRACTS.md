@@ -419,6 +419,14 @@ counted at the budget it is sent, never at the statistical bound. (3) Public `GE
 one journal reading shared for 1.5 s and 300 a minute per address (429 `address_per_min`);
 keys unchanged; the operator view is unchanged. No stored row, snapshot or hash changes.
 
+Change log: 2026-12-20 (owner-approved 2026-12-20, tokenomics v8 follow-up). (1) A miner
+relay strips every prompt-cache marker on every request, a router pick's included (before,
+only a named model's), so a miner's provider is never asked for a cache write. (2) Section
+4, the miner row: for a product whose `prompt_caching` is not `automatic`, "retail less
+discount" carries no cache-write rate, so a cache write is priced at the miner's discounted
+input rate (`registry.offers.miner_price`); the catalog refuses, on such a product, a write
+rate below the input rate. No offer schema, stored row, snapshot version or ledger change.
+
 Change log: 2026-12-15, sixth entry (lead, 15e blocker: Venice's E2EE models ignore
 `max_tokens`). On an `e2ee-*` route the gateway enforces the buyer's `max_tokens` itself
 (`suppliers/output_cap.py`): decrypted output (answer and reasoning) is counted with the
@@ -1444,9 +1452,21 @@ request; never widens the key's list). `X-Fugal-Preset` and `X-Fugal-Supply` wer
 | Policy | Applies to | Supplier cost | Buyer charge | Miner earning |
 |---|---|---|---|---|
 | `free` | free-tier requests | as below | 0 | 0 (never routed to miners) |
-| `legacy_margin` | aggregator routes | reported cost | `ceil(cost x margin)`, margin 1.4 by default | 0 |
-| `market` | maker, cloud, host, attested_host, reseller, marketplace routes | reported or priced | `min(retail(usage), ceil(cost x (1 + markup)))` | 0 |
-| `market` | miner routes | `price(retail less discount, usage)` | `min(retail(usage), ceil(earn x (1 + markup)))` | equals the supplier cost |
+| `legacy_margin` | aggregator routes | reported cost | `buyer(ceil(cost x margin))`, margin 1.4 by default | 0 |
+| `market` | maker, cloud, host, attested_host, reseller, marketplace routes | reported or priced | `buyer(min(retail(usage), ceil(cost x (1 + markup))))` | 0 |
+| `market` | miner routes | `price(retail less discount, usage)`; for a product whose prompt caching is not `automatic`, with no cache-write rate (a write at the discounted input rate; every relay request has its cache markers stripped) | `buyer(min(retail(usage), ceil(earn x (1 + markup))))` | equals the supplier cost |
+
+**Rule 2, the demand fee** (tokenomics v8, owner-approved 2026-12-19; `billing/demand_fee.py`).
+`buyer(b)` is `b` on every tier but `paid` (the stake tier pays `b`: one price per request,
+whatever part an allowance paid). On the `paid` tier (card credit and hotkey wallets):
+`b' + max(0, floor(FUGAL_FEE_CEILING_BPS / 10000 x u x (retail(usage) - b')))`, where `b'` is
+`b`, or for a card-funded request (a user, not a hotkey wallet) `min(retail(usage),
+ceil(b / (1 - FUGAL_CARD_FEE_BPS / 10000)))` but never below `b`; with no official price the
+fee is 0. `u` (0 to 1, parts per billion) is the value the request was admitted with,
+recorded in the journal's `demand_u_ppb` (section 5); 0, or the switch
+`FUGAL_GATEWAY_DEMAND_FEE` off, gives `buyer(b) = b`. The fee is never negative, never lifts
+a bill above `max(b, retail(usage))`, and is never part of a miner earning. Defaults:
+`FUGAL_FEE_CEILING_BPS` 5000, `FUGAL_CARD_FEE_BPS` 0. The policy names are unchanged.
 
 `markup` is per class: `FUGAL_BILL_MARKUP_BP` (default 500 basis points) unless
 `FUGAL_BILL_MARKUP_BP_BY_CLASS` names the class (`aggregator`, `miner`, `maker`, `cloud`,
@@ -1667,9 +1687,14 @@ States: `OPEN -> USAGE_KNOWN -> SETTLED`, or `OPEN -> ABANDONED`, or `USAGE_KNOW
 - **Collection.** At SETTLED the journal records `collected_micro`: how much of
   `bill_micro` was collected. Billing applies a charge even when the credit does not
   cover it and returns the balance after it, which can be negative, so
-  `collected = stake + clamp(balance_after + paid, 0, paid)`, where `paid = bill - stake`
-  is the part charged to paid credit and `stake` the part paid from a stake allowance
-  (always collected; the billing reports it through `settle_detail`, `SettleOutcome`). A
+  `collected = stake + clamp(balance_after + paid_charged, 0, paid_charged)`, where `stake`
+  is the part paid from a stake allowance (always collected) and `paid_charged` the part
+  actually charged to paid credit: `bill - stake` for every settlement except an
+  allowance-only stake settlement (an account that never bought credit, paid from its
+  lock alone; tokenomics v8, 2026-12-19), where it is 0, so an allowance that covered only
+  `s < bill` records `collected = s` and the miner is paid `earn x s / bill`. The billing
+  reports both through `settle_detail` (`SettleOutcome`); the settler passes them to the
+  journal, which never infers them. A
   wallet settle never goes below zero: it collects in full or is refused. A REJECTED row
   records 0. The value is written once, with the
   settlement. A journal created before this rule records rows that were already SETTLED
@@ -1695,6 +1720,23 @@ States: `OPEN -> USAGE_KNOWN -> SETTLED`, or `OPEN -> ABANDONED`, or `USAGE_KNOW
   rejection holds count `purchased_ever = 1`. ADDITIVE under the rule below: the schema
   version stays 3, the column is added on open when missing, and the previous builds open
   and operate the file.
+- `stake_micro` (2026-12-19, tokenomics v8; INTEGER >= 0 or NULL): the part of `bill_micro`
+  the stake (lock) allowance paid, written with the settlement (0 for a settlement wholly
+  on paid credit) and then fixed (a trigger); NULL when unknown (rows settled by earlier
+  builds, and rows not settled). Never changes a bill, a collection or an earning: it is
+  read only to split settled miner earnings by payer (lockers' part = min(effective
+  earning, `miner_earn_pico` x `stake_micro` / `bill_micro`), rounded down: the stake part
+  is always collected, so what was not collected comes out of the buyers' part; buyers get
+  the rest; a NULL row counts as the lockers' on the stake tier and as the buyers' on any
+  other). ADDITIVE under the rule below: the schema
+  version stays 3, the column is added on open when missing, and the previous builds open
+  and operate the file.
+- `demand_u_ppb` (2026-12-19, tokenomics v8 rule 2; INTEGER 0 to 1,000,000,000 or NULL): the
+  demand fee's `u` the request was admitted with (section 4), recorded at open and never
+  changed (a trigger); NULL when the fee switch was off and on rows of earlier builds. It
+  records that value only; the bill it produced is `bill_pico`. ADDITIVE under the rule
+  below: the schema version stays 3, the column is added on open when missing, and the
+  previous builds open and operate the file.
 - Prompt caching and the Usage detail (2026-12-05; additive under the rule below, schema
   stays 3, proven against b7b439c by `tests/ledger/test_compat_with_main.py`): at open,
   frozen, `preset`, `route_ms`, `retail_cache_write_pico`, `retail_cache_write_1h_pico`;

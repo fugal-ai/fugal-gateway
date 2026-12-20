@@ -169,7 +169,7 @@ CREDIT_JOBS = {
     "FUGAL_SERVICE_HOTKEY": SERVICE.ss58,
     "FUGAL_GATEWAY_GAMMA_READER": "1",
     "FUGAL_GATEWAY_STAKE_GRANTS": "1",
-    "FUGAL_STAKE_BUDGET_DAY_USD": "10",
+    "FUGAL_OWNER_COLDKEYS": SERVICE.ss58,
 }
 
 
@@ -195,7 +195,9 @@ def test_the_command_line_cannot_run_a_fake_chain_for_the_credit_jobs_either(
     assert "FUGAL_GATEWAY_CHAIN=fake is for tests" in capsys.readouterr().err
     off = {**fake, "FUGAL_GATEWAY_MINERS": "0"}
     assert cli.main(["control", "--check"], off, Out()) == 2
-    assert "FUGAL_GATEWAY_CHAIN=fake is for tests" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "FUGAL_GATEWAY_CHAIN=fake is for tests" in err
+    assert "FUGAL_GATEWAY_STAKE_GRANTS needs miner supply on" in err
     assert chain_seam == []
 
 
@@ -230,7 +232,7 @@ def test_features_that_name_different_subnets_are_said_out_loud():
         **HOTKEY_ENV,
         "FUGAL_GATEWAY_GAMMA_READER": "1",
         "FUGAL_GATEWAY_STAKE_GRANTS": "1",
-        "FUGAL_STAKE_BUDGET_DAY_USD": "10",
+        "FUGAL_OWNER_COLDKEYS": SERVICE.ss58,
     }
     credits = CreditsConfig.from_env(env)
     (note,) = cli.netuid_notes(miners, credits, PROCESS_CONTROL)

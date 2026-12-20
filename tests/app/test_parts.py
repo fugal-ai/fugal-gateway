@@ -474,7 +474,14 @@ class HotkeyBilling:
             ok=True,
             pay_tier=PayTier.PAID,
             readings=LedgerReadings(
-                account=AccountState(credit_micro=10_000_000, requests_today=0, cost_micro_today=0),
+                # A hotkey account's credit is gamma it spent: always a purchaser
+                # (``billing.wallet``), so miner routes are open to it.
+                account=AccountState(
+                    credit_micro=10_000_000,
+                    requests_today=0,
+                    cost_micro_today=0,
+                    purchased_ever=True,
+                ),
                 platform=None,
                 limits=FreeTierLimits(daily_reqs=0, daily_pico=0, monthly_pico=0),
             ),
@@ -516,8 +523,12 @@ class HotkeyAuth:
 
 
 async def test_a_new_kind_of_principal_is_served_and_settled_through_its_own_billing(tmp_path):
+    from tests.fakes.miners import FakeMinerSupplier, miner_answering
+
     hot = HotkeyBilling()
-    world = W.build_world(tmp_path)
+    # A hotkey is served by subnet miners only (tokenomics v8): one fake miner worker.
+    miner = FakeMinerSupplier("w1", miner_answering(), product_id=W.MODEL)
+    world = W.build_world(tmp_path, more_suppliers={"w1": miner})
     try:
         world.gw.authenticator = HotkeyAuth()
         world.gw.billing._billing_for = lambda kind: hot if kind is PrincipalKind.HOTKEY else None
@@ -529,9 +540,9 @@ async def test_a_new_kind_of_principal_is_served_and_settled_through_its_own_bil
             )
         await world.settle()
         assert r.status_code == 200
-        # A hotkey may use every supplier: the reseller served, and its own billing was
-        # charged.
-        assert r.json()["fugal"]["supplier"] == "cheaper"
+        # A hotkey is held to miner routes (the reseller is cheaper, and was not used),
+        # and its own billing was charged.
+        assert r.json()["fugal"]["supplier"] == "w1"
         (row,) = world.rows()
         assert (row["principal_kind"], row["state"], row["balance_micro"]) == (
             "hotkey",

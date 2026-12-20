@@ -29,7 +29,17 @@ at least the miner's earning (``bill = min(retail, ceil(earn x (1 + markup))) >=
 because ``earn <= retail`` is checked on every miner row), so what is collected always
 covers what the miner is paid (the epoch pays ``floor(earn x collected / bill)``).
 
-All amounts are integer picodollars; every rounding favours the platform (``money.py``).
+The demand fee (tokenomics v8, rule 2; ``billing.demand_fee``): for a PAYING request (pay
+tier ``paid``: card credit and hotkey wallets) the bill above becomes ``cost + floor(ceiling
+x u x (official - cost))``, ``cost`` being the bill above (after the card share,
+``FUGAL_CARD_FEE_BPS``, for a card-funded request) and ``u`` the value the request was
+admitted with (``demand_u_ppb``, 0 by default: today's bill exactly). Never on the free
+tier, never on the stake tier (one price per request, Deviation 8), never negative, never
+above the official price; the miner's earning is unchanged (the fee is collected on top).
+
+All amounts are integer picodollars; every rounding favours the platform (``money.py``),
+except the demand fee, which rounds DOWN (the rule's own floor: the buyer price never
+passes the formula, nor the official price).
 """
 
 from __future__ import annotations
@@ -43,6 +53,7 @@ from types import MappingProxyType
 from typing import Any
 
 from fugal_gateway.contracts.money import (
+    MoneyError,
     PriceRow,
     Usage,
     apply_margin,
@@ -58,6 +69,14 @@ from fugal_gateway.contracts.types import (
     PayTier,
     SupplierClass,
     SupplierRoute,
+)
+
+from .demand_fee import (
+    DEFAULT_CARD_FEE_BPS,
+    DEFAULT_FEE_CEILING_BPS,
+    buyer_pico,
+    check_bps,
+    check_u_ppb,
 )
 
 
@@ -185,8 +204,19 @@ class PricingConfig:
     )
     # Per-class market markups (basis points); a class not named uses ``markup_bp``.
     markup_bp_by_class: Mapping[SupplierClass, int] = field(default_factory=dict)
+    # Tokenomics v8, rule 2 (``billing.demand_fee``): the fee's ceiling (the rule's one
+    # half, ``FUGAL_FEE_CEILING_BPS``) and the card share added to a card-funded request's
+    # cost (``FUGAL_CARD_FEE_BPS``, 0: the identity). Neither changes a bill while the
+    # request's ``u`` is 0 and the card share is 0.
+    fee_ceiling_bps: int = DEFAULT_FEE_CEILING_BPS
+    card_fee_bps: int = DEFAULT_CARD_FEE_BPS
 
     def __post_init__(self) -> None:
+        for name in ("fee_ceiling_bps", "card_fee_bps"):
+            try:
+                check_bps(getattr(self, name), name)
+            except MoneyError as e:
+                raise PricingError(str(e)) from None
         for name in ("margin_milli", "markup_bp"):
             v = getattr(self, name)
             if isinstance(v, bool) or not isinstance(v, int) or v < 0:
@@ -245,12 +275,42 @@ class PricingConfig:
         markup = env.get("FUGAL_BILL_MARKUP_BP", "").strip()
         if markup.startswith("-") and markup[1:].isdigit():
             raise PricingError(NEGATIVE_MINER_MARKUP)
+        ceiling = env.get("FUGAL_FEE_CEILING_BPS", "").strip()
+        card = env.get("FUGAL_CARD_FEE_BPS", "").strip()
         return cls(
             margin_milli=parse_margin(margin) if margin else DEFAULT_MARGIN_MILLI,
             markup_bp=parse_markup_bp(markup) if markup else DEFAULT_MARKUP_BP,
             policy_by_class=parse_policy_map(env.get("FUGAL_PRICING_POLICY", "")),
             markup_bp_by_class=parse_markup_map(env.get("FUGAL_BILL_MARKUP_BP_BY_CLASS", "")),
+            fee_ceiling_bps=parse_markup_bp(ceiling) if ceiling else DEFAULT_FEE_CEILING_BPS,
+            card_fee_bps=parse_markup_bp(card) if card else DEFAULT_CARD_FEE_BPS,
         )
+
+    def buyer_bill(
+        self,
+        bill: int,
+        official: int | None,
+        pay_tier: PayTier,
+        *,
+        demand_u_ppb: int = 0,
+        card_funded: bool = False,
+    ) -> int:
+        """A fee-free ``bill`` as the buyer is charged it under rule 2 (module docstring):
+        unchanged on every tier but ``paid``; on ``paid`` the card share (card-funded
+        requests) and then the demand fee at ``demand_u_ppb``."""
+        if pay_tier is not PayTier.PAID:
+            return bill
+        try:
+            return buyer_pico(
+                bill,
+                official,
+                u_ppb=check_u_ppb(demand_u_ppb),
+                ceiling_bps=self.fee_ceiling_bps,
+                card_fee_bps=self.card_fee_bps,
+                card_funded=card_funded,
+            )
+        except MoneyError as e:
+            raise PricingError(str(e)) from None
 
 
 def _cached_rate(row: PriceRow) -> int:
@@ -302,6 +362,9 @@ def capped_miner_charge(
     config: PricingConfig,
     *,
     estimated: bool = False,
+    pay_tier: PayTier = PayTier.PAID,
+    demand_u_ppb: int = 0,
+    card_funded: bool = False,
 ) -> Charge:
     """The conservative charge for a served miner answer whose price row turned out to be
     above the list price it is billed against (a router menu price that moved under the
@@ -312,16 +375,19 @@ def capped_miner_charge(
     - the miner earns ``min(earn, bill)``: never more than the bill, so never more than
       what can be collected (the epoch then scales it by what was collected).
 
-    Policy ``market_capped``, which the caller records as an anomaly."""
+    Policy ``market_capped``, which the caller records as an anomaly. The demand fee
+    applies as for any bill (``PricingConfig.buyer_bill``): computed on the capped bill,
+    never above the list price; the earning is taken before it, so it never grows."""
     row = route.price
     if row is None or route.cls is not SupplierClass.MINER:
         raise PricingError("capped_miner_charge is for miner routes with a price row")
     earn_full = price_for_size(row, usage)
-    bill = min(
-        official_price(retail, usage, cache_requested=True),
-        apply_markup(earn_full, config.markup_for(route.cls)),
+    official = official_price(retail, usage, cache_requested=miner_writes_requested(row))
+    base = min(official, apply_markup(earn_full, config.markup_for(route.cls)))
+    earn = min(earn_full, base)
+    bill = config.buyer_bill(
+        base, official, pay_tier, demand_u_ppb=demand_u_ppb, card_funded=card_funded
     )
-    earn = min(earn_full, bill)
     return Charge(
         cost_pico=earn,
         bill_pico=bill,
@@ -329,6 +395,23 @@ def capped_miner_charge(
         policy=POLICY_MARKET_CAPPED,
         estimated=estimated,
     )
+
+
+def miner_writes_requested(row: PriceRow | None) -> bool:
+    """Whether a miner route's cap prices cache writes at the official write rates: True
+    when its row states a write rate anywhere (base, long-context part or a time window),
+    so its earning prices writes at a (discounted) write rate. A row with none (a product
+    without automatic prompt caching, ``registry.offers.miner_price``) earns a write at its
+    input rate, and its cap then prices the write as plain input, as Fugal's own routes do
+    for a write nobody asked for. Read from the row, not the catalog, so the cap always
+    follows the earning, also for a snapshot written before the rule."""
+    if row is None:
+        return False
+    blocks = [row]
+    if row.long_context is not None:
+        blocks.append(row.long_context.rates)
+    blocks.extend(w.rates for w in row.windows)
+    return any(b.cache_write_pico is not None or b.cache_write_1h_pico is not None for b in blocks)
 
 
 def miner_row_above(route: SupplierRoute, retail: PriceRow | None) -> bool:
@@ -395,8 +478,16 @@ def compute_charge(
     cap_usage: Usage | None = None,
     miner_needs_purchase: bool = False,
     purchased_ever: bool | None = None,
+    demand_u_ppb: int = 0,
+    card_funded: bool = False,
 ) -> Charge:
     """The money for one finished request. Raises ``PricingError`` rather than guess.
+
+    ``demand_u_ppb`` / ``card_funded`` (tokenomics v8, rule 2): the ``u`` the request was
+    ADMITTED with (frozen on it; recorded in the journal's ``demand_u_ppb``) and whether it
+    is paid from card credit (a user, not a hotkey wallet). Read only on the ``paid`` tier
+    (``PricingConfig.buyer_bill``); with ``u`` 0 and no card share the bill is the fee-free
+    bill exactly. The miner's earning never includes the fee.
 
     ``miner_needs_purchase`` (2026-12-13, owner decision): a miner route bills only an
     account that has bought credit (``purchased_ever`` True); selection already keeps every
@@ -418,16 +509,31 @@ def compute_charge(
         raise PricingError("cost.pico must be a non-negative integer")
     estimated = cost.source is CostSource.ESTIMATED
     is_miner = route.cls is SupplierClass.MINER
-    if is_miner and miner_needs_purchase and purchased_ever is not True:
+    if (
+        is_miner
+        and miner_needs_purchase
+        and purchased_ever is not True
+        and pay_tier is not PayTier.STAKE
+    ):
+        # (The stake tier is the exception, tokenomics v8, 2026-12-19: such an account's
+        # stake-tier request is paid from its lock allowance alone, never its starter
+        # credit; the answer path admits it only so, ``Hold.allowance_only``.)
         raise PricingError(
             f"miner route {route.route_id} for an account that has never bought credit"
         )
 
-    # A miner's earning prices cache writes at its row's write rate; its cap must too, or the
-    # bill could fall below the earning. (Markers never reach a relay: a miner reports writes
-    # only for a maker that caches automatically, where they were asked for anyway.)
+    # A miner's cap prices cache writes as its earning does (2026-12-20, tokenomics v8
+    # follow-up; ``miner_writes_requested``): at the official write rate where its row
+    # states a write rate (a maker that caches automatically, where a write was asked for
+    # anyway), else as plain input, exactly as Fugal's own routes cap a write nobody asked
+    # for. A relay strips every cache marker, router picks included
+    # (suppliers/miner_relay.py ``_shape``), so on a maker that does not cache automatically
+    # no write is ever asked for, and its row carries no write rate
+    # (registry.offers.miner_price): its earning prices a write at its discounted input
+    # rate, at or below the official input rate the cap uses, so the bill never falls
+    # below the earning. The caller's ``cache_requested`` is not used for a miner route.
     if is_miner:
-        cache_requested = True
+        cache_requested = miner_writes_requested(route.price)
     official = (
         None if retail is None else official_price(retail, usage, cache_requested=cache_requested)
     )
@@ -447,10 +553,15 @@ def compute_charge(
 
     policy = config.policy_for(route.cls)
 
+    def buyer(bill: int) -> int:
+        return config.buyer_bill(
+            bill, official, pay_tier, demand_u_ppb=demand_u_ppb, card_funded=card_funded
+        )
+
     if policy is Policy.LEGACY_MARGIN:
         return Charge(
             cost_pico=cost.pico,
-            bill_pico=apply_margin(cost.pico, config.margin_milli),
+            bill_pico=buyer(apply_margin(cost.pico, config.margin_milli)),
             miner_earn_pico=0,
             policy=policy.value,
             estimated=estimated,
@@ -477,9 +588,15 @@ def compute_charge(
                 f"{earn}"
             )
         marked_up = apply_markup(earn, markup)
+        # The miner's BASE bill: its earning plus the class's markup, capped at the official
+        # price. A stake-tier request (any part paid from a lock allowance) is billed exactly
+        # this, whatever any later fee adds for other tiers: one price per request
+        # (tokenomics v8, Deviation 8, owner-approved 2026-12-19). Pinned by
+        # tests/billing/test_stake_settle.py::test_the_stake_tier_is_billed_the_miners_base_bill.
+        base_bill = min(retail_pico, marked_up)
         return Charge(
             cost_pico=earn,
-            bill_pico=min(retail_pico, marked_up),
+            bill_pico=buyer(base_bill),
             miner_earn_pico=earn,
             policy=policy.value,
             estimated=estimated,
@@ -491,7 +608,7 @@ def compute_charge(
     marked_up = apply_markup(cost.pico, markup)
     return Charge(
         cost_pico=cost.pico,
-        bill_pico=min(retail_pico, marked_up),
+        bill_pico=buyer(min(retail_pico, marked_up)),
         miner_earn_pico=0,
         policy=policy.value,
         estimated=estimated,

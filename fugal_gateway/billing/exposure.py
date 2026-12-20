@@ -87,6 +87,7 @@ from fugal_gateway.contracts.money import (
 from fugal_gateway.contracts.types import Cost, CostSource, PayTier, SupplierClass, SupplierRoute
 
 from .allowance import LedgerReadings
+from .demand_fee import card_cost
 from .pricing import PricingConfig, PricingError, compute_charge
 
 log = logging.getLogger("fugal_gateway.exposure")
@@ -152,6 +153,15 @@ MSG_WORST_CASE = (
     "at this model's price) is more than your credit left after what your running requests "
     "hold; lower max_tokens or add credit at https://fugalai.com/credits"
 )
+# The same 402 for a request paid from a lock allowance ALONE (``Hold.allowance_only``: an
+# account that never bought credit, on the stake tier, 2026-12-19): its limit is the
+# allowance, never its starter credit, so it is told that (2026-12-20, rehearsal finding).
+MSG_WORST_CASE_ALLOWANCE = (
+    "not enough stake allowance for this request: the most it can cost (the prompt plus "
+    "max_tokens at this model's price) is more than your stake allowance left after what "
+    "your running requests hold (this account has not bought credit, so only its allowance "
+    "pays for this request); lower max_tokens, or add credit at https://fugalai.com/credits"
+)
 # A router request from an account that has never bought credit is reserved at the full
 # output budget the router's pick is sent with; this is what it is told when that does not
 # fit (the named-model case keeps MSG_WORST_CASE, which already says what to do).
@@ -162,6 +172,16 @@ MSG_WORST_CASE_FULL_BUDGET = (
     "answer is not cut, and even {floor} tokens do not fit in your credit left after what "
     "your running requests hold. Set max_tokens to a smaller value so the request fits, or "
     "add credit at https://fugalai.com/credits"
+)
+# ``MSG_WORST_CASE_FULL_BUDGET`` for a request paid from a lock allowance alone.
+MSG_WORST_CASE_FULL_BUDGET_ALLOWANCE = (
+    "not enough stake allowance for this request: without max_tokens, an answer gets up to "
+    "the model's full budget ({budget} tokens here) or an even share of your allowance "
+    "across the answers you may run at once, never less than {floor} tokens so an ordinary "
+    "answer is not cut, and even {floor} tokens do not fit in your stake allowance left after "
+    "what your running requests hold (this account has not bought credit, so only its "
+    "allowance pays for this request). Set max_tokens to a smaller value so the request "
+    "fits, or add credit at https://fugalai.com/credits"
 )
 # The machine-readable reason of a worst-case 402 (``error.code``, 2026-12-04), with
 # ``error.max_tokens_fit``: the largest max_tokens that would fit (0: none; add credit).
@@ -311,6 +331,8 @@ def worst_case(
     pricing: PricingConfig,
     *,
     cache_writes: str | None = None,
+    demand_u_ppb: int = 0,
+    card_funded: bool = False,
 ) -> tuple[int, int]:
     """``(worst supplier cost, worst buyer charge)`` in picodollars over every route the
     request may be served by (a fallback may be any of them), for ``usage`` (the prompt
@@ -325,7 +347,14 @@ def worst_case(
     request can cause (``"5m"``, ``"1h"``). Then every input token is taken as written to
     the cache at that lifetime's official rate (Anthropic's writes cost 1.25x or 2x input;
     OpenAI's 1.25x), and the worst bill is at least the official price of that usage (the
-    most the market policy can bill), so the reservation covers a full cache write."""
+    most the market policy can bill), so the reservation covers a full cache write.
+
+    ``demand_u_ppb`` / ``card_funded`` (tokenomics v8, rule 2): the ``u`` frozen on the
+    request at admission and whether card credit pays it. Every non-miner route is reserved
+    at its bill WITH the demand fee (and the card share) at that ``u``, exactly as it will be
+    billed on the paid tier (``compute_charge``); a miner route is already reserved at the
+    official price, which no bill passes, fee included. 0 / False: the fee-free worst case,
+    as before."""
     if cache_writes is not None:
         n = usage.input_tokens
         usage = Usage(
@@ -365,6 +394,8 @@ def worst_case(
                 PayTier.PAID,
                 pricing,
                 cache_requested=cache_writes is not None,
+                demand_u_ppb=demand_u_ppb,
+                card_funded=card_funded,
             ).bill_pico
             if cache_writes is not None and retail is not None:
                 # A supplier's own row may state no write rate (it reports its cost): the
@@ -377,6 +408,8 @@ def worst_case(
                 apply_margin(cost, pricing.margin_milli),
                 apply_markup(cost, pricing.markup_for(r.cls)),
             )
+            if card_funded:  # no official price, so no demand fee; the card share still
+                bill = card_cost(bill, None, pricing.card_fee_bps)
         worst_cost, worst_bill = max(worst_cost, cost), max(worst_bill, bill)
     return worst_cost, worst_bill
 
@@ -402,12 +435,13 @@ def never_purchased(readings: LedgerReadings | None) -> bool:
     return getattr(readings.account, "purchased_ever", None) is not True
 
 
-def _funded_tier(readings: LedgerReadings | None) -> PayTier | None:
+def _funded_tier(readings: LedgerReadings | None, *, stake_ok: bool = True) -> PayTier | None:
     """The tier a request leaving the free tier is paid from: the stake allowance while
-    any is left today, then credit; None when there is neither."""
+    any is left today (unless ``stake_ok`` is False: the request may not be paid from it,
+    ``Hold.stake_ok``), then credit; None when there is neither."""
     if readings is None:
         return None
-    if readings.stake_remaining_micro > 0:
+    if stake_ok and readings.stake_remaining_micro > 0:
         return PayTier.STAKE
     if readings.account.credit_micro > 0:
         return PayTier.PAID
@@ -434,6 +468,18 @@ class Hold:
     confirmed: bool = True
     # The running slot was given back (``finish``); the reservation may still be held.
     finished: bool = False
+    # Whether this request may still be paid from the stake allowance when it leaves the
+    # free tier (``product_tier``, ``admit``). The answer path sets it False once it knows
+    # the allowance cannot pay for it (tokenomics v8: the allowance pays subnet miners
+    # only, never a router pick; ``handlers.answer.miners_only_rail``): it is then paid
+    # from credit, as if there were no allowance.
+    stake_ok: bool = True
+    # Paid from the stake allowance ALONE (tokenomics v8, 2026-12-19): a stake-tier request
+    # of an account that never bought credit (``never_purchased``), served by a miner on its
+    # lock. Its reservation must fit the allowance left today, never the starter credit
+    # (``Exposure._paid_room``), and its settlement never moves any of it onto credit
+    # (``SupabaseBilling._settle_stake``). Set by the answer path from the rail.
+    allowance_only: bool = False
 
     @property
     def holds_reservation(self) -> bool:
@@ -680,7 +726,7 @@ class Exposure:
         the stake allowance if any is left today, else from credit, else 402."""
         if hold.pay_tier is not PayTier.FREE or free_allowed:
             return hold.pay_tier
-        funded = _funded_tier(readings)
+        funded = _funded_tier(readings, stake_ok=hold.stake_ok)
         if funded is not None:
             hold.pay_tier = funded
             return hold.pay_tier
@@ -723,7 +769,7 @@ class Exposure:
                 self._free_total += worst_cost_pico
                 hold.admitted = True
                 return PayTier.FREE
-            funded = _funded_tier(readings)
+            funded = _funded_tier(readings, stake_ok=hold.stake_ok)
             if funded is None:
                 self._count("free_busy")
                 raise ExposureRefused(402, MSG_FREE_BUSY, "insufficient_credit", "free_busy")
@@ -747,9 +793,12 @@ class Exposure:
         # ba2fb42): nobody goes below zero from the estimate.
         if full_bill_pico is not None:
             worst_bill_pico = max(worst_bill_pico, full_bill_pico)
-        if worst_bill_pico > self._paid_room(account, readings, read_at, tier):
+        if worst_bill_pico > self._paid_room(
+            account, readings, read_at, tier, allowance_only=hold.allowance_only
+        ):
             self._count("worst_case")
-            raise ExposureRefused(402, MSG_WORST_CASE, "insufficient_credit", "worst_case")
+            message = MSG_WORST_CASE_ALLOWANCE if hold.allowance_only else MSG_WORST_CASE
+            raise ExposureRefused(402, message, "insufficient_credit", "worst_case")
         hold.pay_tier = tier
         hold.reserved_pico = worst_bill_pico
         self._reserved[account] = self.reserved_pico(account) + worst_bill_pico
@@ -770,7 +819,7 @@ class Exposure:
             return False
         self._prune()
         return whole_micro(worst_bill_pico) <= self._paid_room(
-            hold.account, readings, read_at, hold.pay_tier
+            hold.account, readings, read_at, hold.pay_tier, allowance_only=hold.allowance_only
         )
 
     def room_pico(
@@ -783,20 +832,41 @@ class Exposure:
         largest ``max_tokens`` that would fit."""
         if readings is None or hold.admitted or hold.released:
             return None
-        tier = hold.pay_tier if hold.pay_tier is not PayTier.FREE else _funded_tier(readings)
+        tier = (
+            hold.pay_tier
+            if hold.pay_tier is not PayTier.FREE
+            else _funded_tier(readings, stake_ok=hold.stake_ok)
+        )
         if tier is None:
             return None
         self._prune()
-        return self._paid_room(hold.account, readings, read_at, tier)
+        return self._paid_room(
+            hold.account, readings, read_at, tier, allowance_only=hold.allowance_only
+        )
 
     def _paid_room(
-        self, account: str, readings: LedgerReadings, read_at: float, tier: PayTier
+        self,
+        account: str,
+        readings: LedgerReadings,
+        read_at: float,
+        tier: PayTier,
+        *,
+        allowance_only: bool = False,
     ) -> int:
         """What can pay: the credit balance (a hotkey account's wallet balance), plus for a
         stake-tier request today's remaining stake allowance (its settlement draws on the
         allowance first and the credit for the rest), less this process's reservations
-        for the account and the spend that settled after the reading was taken."""
+        for the account and the spend that settled after the reading was taken.
+
+        ``allowance_only`` (``Hold.allowance_only``): the remaining allowance ALONE, less
+        the same holds. Every hold of the account counts against it (its starter-credit
+        requests' too), so the allowance-only requests' worst cases always add up to at
+        most the allowance left, however many run at once; the account's credit is never
+        counted for them (conservative both ways: a starter-credit request's room also
+        counts the allowance requests' holds)."""
         stake = readings.stake_remaining_micro if tier is PayTier.STAKE else 0
+        if allowance_only:
+            return micro_to_pico(max(0, stake)) - self.held_pico(account, read_at)
         return micro_to_pico(readings.account.credit_micro + max(0, stake)) - self.held_pico(
             account, read_at
         )
@@ -969,7 +1039,9 @@ __all__ = [
     "ExposureLimits",
     "ExposureRefused",
     "Hold",
+    "MSG_WORST_CASE_ALLOWANCE",
     "MSG_WORST_CASE_FULL_BUDGET",
+    "MSG_WORST_CASE_FULL_BUDGET_ALLOWANCE",
     "Unpriceable",
     "never_purchased",
     "prompt_tokens",

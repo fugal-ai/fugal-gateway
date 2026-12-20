@@ -13,6 +13,7 @@ from fugal_gateway.config import (
     ConfigError,
     CreditsConfig,
 )
+from fugal_gateway.credits.grants import RETIRED_STAKE_ENV
 from fugal_gateway.handlers import credits as credit_wiring
 from tests.fakes.supabase import ANON_KEY, SERVICE_KEY
 
@@ -25,6 +26,7 @@ NETWORK = "ws://chain.invalid:9944"
 # miner supply (``MINER_ENV``), which reads them too.
 CHAIN_ENV = {"FUGAL_GATEWAY_CHAIN", "FUGAL_GATEWAY_CHAIN_NETWORK"}
 HOOK = "FUGAL_GATEWAY_CHAIN_READER"  # stage 3's first way to name a reader: gone
+MINERS = "FUGAL_GATEWAY_MINERS"
 
 
 @pytest.fixture
@@ -69,9 +71,14 @@ EVERYTHING = {
     **HOTKEY_ENV,
     **STAKE_ENV,
     "FUGAL_GATEWAY_GAMMA_READER": "1",
-    "FUGAL_GATEWAY_STAKE_GRANTS": "1",
-    "FUGAL_STAKE_BUDGET_DAY_USD": "10",
     "FUGAL_GATEWAY_CHAIN_NETWORK": NETWORK,
+}
+# The lock grant job (tokenomics v8) needs miner supply on, so the control checks here,
+# which run without it, leave it off; tests/app/test_one_chain_reader.py runs it with.
+GRANTS = {
+    "FUGAL_GATEWAY_STAKE_GRANTS": "1",
+    "FUGAL_OWNER_COLDKEYS": SERVICE.ss58,
+    "FUGAL_GATEWAY_MINERS": "1",
 }
 
 
@@ -99,14 +106,41 @@ def test_credit_variables_are_declared_and_apart_from_the_gateway_ones():
             self.asked.add(key)
             return super().get(key, default)
 
-    spy = Spy({**EVERYTHING, "FUGAL_GATEWAY_GAMMA_REFRESH_PER_MIN": "5"})
+    spy = Spy(
+        {
+            **EVERYTHING,
+            **GRANTS,
+            "FUGAL_GATEWAY_GAMMA_REFRESH_PER_MIN": "5",
+            "FUGAL_GATEWAY_DEMAND_FEE": "1",  # rule 2: its window is read only when on
+        }
+    )
     cfg = CreditsConfig.from_env(spy)
     assert cfg.hotkey.enabled and cfg.gamma_reader.enabled and cfg.stake.enabled
     assert cfg.grants.enabled and cfg.hotkey.refresh_per_min == 5
-    # Its own variables, the two shared chain variables, and the retired hook (looked at
-    # only to refuse it).
-    assert spy.asked == set(CREDITS_ENV) | CHAIN_ENV | {HOOK}
-    assert CHAIN_ENV <= set(MINER_ENV) and HOOK not in {*CREDITS_ENV, *MINER_ENV, *GATEWAY_ENV}
+    # Its own variables, the two shared chain variables, miner supply's switch (the grant
+    # job needs it), the retired hook, the pilot's removed stake settings (looked at
+    # only to refuse them) and the billing's pricing settings (read with the stake tier on,
+    # to refuse an aggregator price above the official one; they are not credit settings).
+    retired = set(RETIRED_STAKE_ENV)
+    pricing = {
+        "FUGAL_PRICING_POLICY",
+        "FUGAL_BILL_MARGIN",
+        "FUGAL_BILL_MARKUP_BP",
+        "FUGAL_BILL_MARKUP_BP_BY_CLASS",
+        # rule 2's pricing settings (PricingConfig.from_env reads them too)
+        "FUGAL_FEE_CEILING_BPS",
+        "FUGAL_CARD_FEE_BPS",
+    }
+    # (and the miner state directory, where the demand fee's file is)
+    dirs = {"FUGAL_GATEWAY_MINERS_DIR"}
+    assert spy.asked == (
+        set(CREDITS_ENV) | CHAIN_ENV | {MINERS} | {HOOK} | retired | pricing | dirs
+    )
+    assert not pricing & set(CREDITS_ENV)
+    assert dirs <= set(MINER_ENV)
+    assert CHAIN_ENV | {MINERS} <= set(MINER_ENV)
+    assert HOOK not in {*CREDITS_ENV, *MINER_ENV, *GATEWAY_ENV}
+    assert not retired & {*CREDITS_ENV, *MINER_ENV, *GATEWAY_ENV}
     assert not set(CREDITS_ENV) & set(GATEWAY_ENV)
     assert not set(CREDITS_ENV) & set(MINER_ENV)
 
@@ -115,18 +149,19 @@ def test_values_are_read():
     cfg = CreditsConfig.from_env(
         {
             **EVERYTHING,
+            **GRANTS,
             "FUGAL_GATEWAY_PUBLIC_URL": "https://fugalai.com/",
             "FUGAL_GATEWAY_GAMMA_INTERVAL_S": "30",
             "FUGAL_GATEWAY_STAKE_GRANT_CHECK_S": "120",
-            "FUGAL_STAKE_PER_USER_CAP_USD": "0.25",
         }
     )
     assert cfg.hotkey.public_url == "https://fugalai.com"
     assert cfg.hotkey.gamma.service_hotkey == SERVICE.ss58
     assert cfg.gamma_reader.interval_s == 30.0 and cfg.grants.check_interval_s == 120.0
-    assert cfg.grants.rules.budget_day_micro == 10_000_000
-    assert cfg.grants.rules.per_user_cap_micro == 250_000
+    assert cfg.grants.rules.owner_coldkeys == (SERVICE.ss58,) and cfg.grants.miner_supply
     assert "link-secret" not in repr(cfg)
+    # The grant check runs every minute by default, so the snapshot lands near midnight.
+    assert CreditsConfig.from_env({**EVERYTHING, **GRANTS}).grants.check_interval_s == 60.0
 
 
 @pytest.mark.parametrize(
@@ -149,9 +184,43 @@ def test_values_are_read():
             "gamma reader .* read the chain: set FUGAL_GATEWAY_CHAIN_NETWORK",
         ),
         (
-            {"FUGAL_GATEWAY_STAKE_GRANTS": "1", "FUGAL_GATEWAY_CHAIN_NETWORK": NETWORK},
+            {**GRANTS, "FUGAL_OWNER_COLDKEYS": "", "FUGAL_GATEWAY_CHAIN_NETWORK": NETWORK},
             PROCESS_CONTROL,
-            "FUGAL_STAKE_BUDGET_DAY_USD",
+            "FUGAL_OWNER_COLDKEYS is not set",
+        ),
+        (
+            {**GRANTS, "FUGAL_GATEWAY_MINERS": "0", "FUGAL_GATEWAY_CHAIN_NETWORK": NETWORK},
+            PROCESS_CONTROL,
+            "needs miner supply on",
+        ),
+        # The pilot's settings are gone: set, they are named, not silently ignored.
+        (
+            {**GRANTS, "FUGAL_STAKE_BUDGET_DAY_USD": "10", "FUGAL_GATEWAY_CHAIN_NETWORK": NETWORK},
+            PROCESS_CONTROL,
+            "FUGAL_STAKE_BUDGET_DAY_USD is set but no longer read",
+        ),
+        (
+            {**STAKE_ENV, "FUGAL_STAKE_PER_USER_CAP_USD": "1"},
+            PROCESS_SERVE,
+            "FUGAL_STAKE_PER_USER_CAP_USD is set but no longer read",
+        ),
+        (
+            {**STAKE_ENV, "FUGAL_STAKE_LOCKED_ONLY": "1"},
+            PROCESS_CONTROL,
+            "FUGAL_STAKE_LOCKED_ONLY is set but no longer read",
+        ),
+        # The stake tier with an aggregator margin above the official price (the default
+        # legacy_margin, cost x 1.4): the cheapest-route guard would let any miner at or
+        # below list through (second review of PR 88).
+        (
+            {**STAKE_ENV, "FUGAL_PRICING_POLICY": ""},
+            PROCESS_SERVE,
+            "aggregator routes are priced by 'legacy_margin', not 'market'",
+        ),
+        (
+            {**STAKE_ENV, "FUGAL_PRICING_POLICY": "aggregator=legacy_margin"},
+            PROCESS_SERVE,
+            "FUGAL_PRICING_POLICY=aggregator=market",
         ),
         # Hotkey requests on with no chain network configured: a first-time payer could
         # never be discovered, so the serving process refuses to start.
@@ -172,6 +241,15 @@ def test_values_are_read():
 def test_start_up_refusals(env, process, message):
     with pytest.raises(ConfigError, match=message):
         CreditsConfig.from_env(env).check(process)
+
+
+def test_the_aggregator_policy_is_checked_only_with_the_stake_tier_on_in_serve():
+    off = {"FUGAL_PRICING_POLICY": ""}
+    assert CreditsConfig.from_env(off).check(PROCESS_SERVE) is not None
+    assert CreditsConfig.from_env({**STAKE_ENV}).check(PROCESS_SERVE) is not None
+    # Control runs no guard: the same setting does not stop it.
+    legacy = {**STAKE_ENV, "FUGAL_PRICING_POLICY": ""}
+    assert CreditsConfig.from_env(legacy).check(PROCESS_CONTROL) is not None
 
 
 def test_a_reader_the_process_already_has_needs_no_network_setting():
@@ -196,7 +274,8 @@ def test_a_reader_the_process_already_has_needs_no_network_setting():
         ({**HOTKEY_ENV, "FUGAL_SERVICE_HOTKEY": "5NotAnAddress"}, "FUGAL_SERVICE_HOTKEY"),
         ({**HOTKEY_ENV, "FUGAL_GATEWAY_PUBLIC_URL": "gw.test"}, "FUGAL_GATEWAY_PUBLIC_URL"),
         ({**HOTKEY_ENV, "FUGAL_BTAUTH_MAX_AGE_S": "x"}, "FUGAL_BTAUTH"),
-        ({**STAKE_ENV, "FUGAL_STAKE_LOCKED_ONLY": "maybe"}, "FUGAL_STAKE"),
+        ({**STAKE_ENV, "FUGAL_OWNER_COLDKEYS": "5NotAnAddress"}, "FUGAL_OWNER_COLDKEYS"),
+        ({**STAKE_ENV, "FUGAL_STAKE_MIN_ALPHA": "x"}, "FUGAL_STAKE"),
         ({**STAKE_ENV, "FUGAL_GATEWAY_STAKE_ALLOWANCE": "2"}, "0 or 1"),
     ],
 )
@@ -287,8 +366,8 @@ def test_control_check_validates_and_lists_the_credit_jobs(genv, capsys, connect
 
     out = Out()
     assert cli.main(["control", "--check"], {**slim, **EVERYTHING}, out) == 0
-    assert "jobs: reconcile, gamma-credit, stake-grants" in out.text
-    assert "credits: hotkey settlement, stake settlement, gamma reader, stake grants" in out.text
+    assert "jobs: reconcile, gamma-credit\n" in out.text
+    assert "credits: hotkey settlement, stake settlement, gamma reader\n" in out.text
     assert f"the credit jobs read chain network {NETWORK}, connected at the first read" in out.text
     # Without the bittensor SDK the check says so, instead of leaving every later chain
     # read to fail quietly; with it, it says nothing.

@@ -3,7 +3,8 @@ state, and this build reads what it wrote back. This is what makes a gateway-to-
 rollback work: there is no schema version bump. Checked against ``main`` at 08143a0 (before
 ``upstream_class``), ``main`` at e5edd11 (the gateway release) and cff67d1 (this branch
 before ``purchased_ever``, 2026-12-04), and b7b439c (this branch before the prompt-caching
-and usage-detail columns, 2026-12-05).
+and usage-detail columns, 2026-12-05), and c80f1b4 (tok/1-rails-burn, before
+``stake_micro``, 2026-12-19), and a841748 (tok/3-feed, before ``demand_u_ppb``, 2026-12-19).
 
 The previous build's code is taken with ``git archive`` into a temporary directory and run
 as a subprocess with that copy first on the path. Skipped when the commit is not in the
@@ -27,7 +28,10 @@ from fugal_gateway.ledger import SqliteJournal
 from .helpers import amounts, make_open, miner_route
 
 MAIN = "08143a0"
-PREVIOUS = (MAIN, "e5edd11", "cff67d1", "b7b439c")  # b7b439c: before the cache columns
+# b7b439c: before the cache columns. c80f1b4: tok/1-rails-burn, the build this branch
+# (tokenomics v8 G2a, the stake_micro column) sits on: what a rollback would run.
+# a841748: tok/3-feed, the build tokenomics v8 G4 (the demand_u_ppb column) sits on.
+PREVIOUS = (MAIN, "e5edd11", "cff67d1", "b7b439c", "c80f1b4", "a841748")
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
@@ -64,7 +68,7 @@ def _rows_in_every_state(j: SqliteJournal) -> list[str]:
     ids = []
     # open (an account that bought credit)
     r = dataclasses.replace(make_open(kind="paid"), purchased_ever=True)
-    j.open(r)
+    j.open(r, demand_u_ppb=123_456_789)  # admitted with the demand fee on (rule 2)
     ids.append(r.request_id)
     # usage_known (waiting for billing; an account funded only by the starter credit)
     r = dataclasses.replace(make_open(kind="paid"), purchased_ever=False)
@@ -127,7 +131,12 @@ def test_the_previous_build_opens_and_operates_this_builds_journal(tmp_path, com
         assert j.get(ids[2])["upstream_class"] == "maker"
         assert [j.get(rid)["purchased_ever"] for rid in ids] == [1, 0, 1, None, None]
         assert j.get(ids[2])["state"] == "settled"
+        assert j.get(ids[2])["stake_micro"] == 0  # settled by this build
+        assert [j.get(rid)["demand_u_ppb"] for rid in ids] == [123_456_789] + [None] * 4
         for rid in out["new_ids"]:
             assert j.get(rid)["upstream_class"] is None
             assert j.get(rid)["purchased_ever"] is None
+            if commit != "a841748":  # a841748 already writes stake_micro (0 here)
+                assert j.get(rid)["stake_micro"] is None  # the old build's: unknown
+            assert j.get(rid)["demand_u_ppb"] is None  # opened by the old build
         j.open(dataclasses.replace(make_open(kind="paid"), purchased_ever=True))  # keeps working

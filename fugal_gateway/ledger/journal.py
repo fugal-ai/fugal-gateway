@@ -112,8 +112,9 @@ Compatibility (the rule; docs/CONTRACTS.md section 5)
 - An ADDITIVE change does not bump ``user_version``: a nullable column, a new table, a
   new trigger, or an index that older code never needs. The code that adds it creates it
   on open when missing; older code with the same version opens and operates the file, and
-  newer code on an older file adds it. ``upstream_class`` and ``journal_compat`` (2026-11-28)
-  and ``purchased_ever`` (2026-12-04) are additive.
+  newer code on an older file adds it. ``upstream_class`` and ``journal_compat`` (2026-11-28),
+  ``purchased_ever`` (2026-12-04), ``stake_micro`` and ``demand_u_ppb`` (2026-12-19) are
+  additive.
 - A change older code cannot operate safely (a NOT NULL column without a default, a new
   state, a changed meaning or trigger that would refuse what old code writes) bumps
   ``user_version`` AND raises ``journal_compat.min_reader_version`` to the new version.
@@ -127,7 +128,7 @@ Beyond the frozen `Journal` protocol
 ------------------------------------
 The protocol has six methods. A settler, a reconciler and a finalizer need more, and
 those extras live here: `get`, `claim_unsettled`, `note_settle_failure`, `expire_open`,
-`counts`, `unassigned_miner_rows`, `assign_epoch`, `epoch_rows`, and the `deadline_s`
+`counts`, `unassigned_miner_rows`, `assign_epoch`, `epoch_rows`, `payer_split`, and the `deadline_s`
 argument of `open`. `LedgerJournal` names the subset the settler and reconciler use.
 """
 
@@ -322,6 +323,38 @@ _PURCHASED_EVER_COLUMN = (
 _PURCHASED_EVER_TRIGGER = """
 CREATE TRIGGER IF NOT EXISTS requests_purchased_ever_frozen
 BEFORE UPDATE OF purchased_ever ON requests
+BEGIN SELECT RAISE(ABORT, 'what was recorded at open never changes'); END;
+"""
+
+# ADDITIVE (2026-12-19, tokenomics v8; no version bump): ``stake_micro``, the part of
+# ``bill_micro`` the stake (lock) allowance paid, written with the settlement by
+# ``settled`` (0 on a row paid wholly from credit). NULL is unknown: rows settled before,
+# by older code, and rows that never settled. Fixed with the settlement (a trigger, like
+# the settlement's other amounts). Read only to split miner earnings by payer
+# (``payer_split``); the bill and the earning are unchanged. Older code names its columns,
+# so it writes NULL here and never updates it.
+_STAKE_MICRO_COLUMN = "ALTER TABLE requests ADD COLUMN stake_micro INTEGER CHECK (stake_micro >= 0)"
+_STAKE_MICRO_TRIGGER = """
+CREATE TRIGGER IF NOT EXISTS requests_stake_micro_frozen
+BEFORE UPDATE OF stake_micro ON requests
+WHEN OLD.state != 'usage_known'
+BEGIN SELECT RAISE(ABORT, 'a settlement or a refusal is written once'); END;
+"""
+
+# ADDITIVE (2026-12-19, tokenomics v8 rule 2; no version bump): ``demand_u_ppb``, the
+# demand fee's ``u`` (parts per billion, 0 to 1e9) the request was ADMITTED with: the value
+# its reservation and every bill used (``billing.demand_fee``). Recorded at open and never
+# changed (a trigger), so a bill can be re-derived from its row and a change of ``u`` while
+# the request runs never changes it. NULL: the fee switch was off (no fee), or the row was
+# written before, or by older code. Older code names its columns on insert, so it writes
+# NULL here and never updates it.
+_DEMAND_U_COLUMN = (
+    "ALTER TABLE requests ADD COLUMN demand_u_ppb INTEGER "
+    "CHECK (demand_u_ppb >= 0 AND demand_u_ppb <= 1000000000)"
+)
+_DEMAND_U_TRIGGER = """
+CREATE TRIGGER IF NOT EXISTS requests_demand_u_frozen
+BEFORE UPDATE OF demand_u_ppb ON requests
 BEGIN SELECT RAISE(ABORT, 'what was recorded at open never changes'); END;
 """
 
@@ -786,18 +819,60 @@ def billed_micro(row: Any) -> int:
     return money.pico_to_micro_charge(row["bill_pico"], cap)
 
 
-def collected_micro(bill_micro: int, balance_micro: int, *, stake_micro: int = 0) -> int:
-    """How much of a bill billing actually collected, from the balance it reported after
-    the charge. The stake part is always collected; the paid-credit part only down to a
-    balance of zero (a negative balance is a debt nobody has paid).
+def payer_split_row(row: Mapping[str, Any]) -> tuple[int, int]:
+    """One miner row's (lockers' part, effective earning), in picodollars: the rule of
+    ``SqliteJournal.payer_split`` for one row, also read by the pool switches
+    (``control.MinerControl.pool_state``) over the open epoch's rows. The effective earning
+    is what the finalizer pays (``miner_earn_pico * min(collected, bill) // bill``; 0 for a
+    row that is not SETTLED, when the row says its state); the lockers' part is
+    ``min(effective, miner_earn_pico * stake_micro // bill_micro)`` (NULL ``stake_micro``:
+    all of it on the stake tier, none on any other)."""
+    state = row.get("state")
+    if state is not None and state != JournalState.SETTLED.value:
+        return 0, 0
+    earn, bill, collected = (
+        row.get("miner_earn_pico"),
+        row.get("bill_micro"),
+        row.get("collected_micro"),
+    )
+    if not earn or not bill or collected is None:
+        return 0, 0
+    effective = earn * min(collected, bill) // bill
+    stake = row.get("stake_micro")
+    if stake is None:
+        part = effective if row.get("pay_tier") == PayTier.STAKE.value else 0
+    else:
+        # The stake part is always collected; what was not collected is always paid
+        # credit, so it comes out of the buyers' part, never the lockers'.
+        part = min(effective, earn * min(stake, bill) // bill)
+    return part, effective
 
-        collected = stake + clamp(balance + paid, 0, paid),   paid = bill - stake
-    """
+
+def collected_micro(
+    bill_micro: int,
+    balance_micro: int,
+    *,
+    stake_micro: int = 0,
+    paid_charged_micro: int | None = None,
+) -> int:
+    """How much of a bill billing actually collected, from the balance it reported after
+    the charge. The stake part is always collected; the part charged to paid credit only
+    down to a balance of zero (a negative balance is a debt nobody has paid).
+
+        collected = stake + clamp(balance + paid_charged, 0, paid_charged)
+
+    ``paid_charged`` is the amount ACTUALLY charged to credit, as the billing reports it
+    (``SettleOutcome.paid_charged_micro``): ``bill - stake`` for every settlement (None
+    means that) except an allowance-only stake settlement (tokenomics v8), where it is 0:
+    a short allowance then collects only ``stake``, and the miner is paid on that part
+    alone. ``stake + paid_charged`` never exceeds the bill."""
     bill = _amount(bill_micro, "bill_micro")
     stake = _amount(stake_micro, "stake_micro")
     if stake > bill:
         raise MoneyError("stake_micro exceeds bill_micro")
-    paid = bill - stake
+    paid = bill - stake if paid_charged_micro is None else _amount(paid_charged_micro, "paid")
+    if stake + paid > bill:
+        raise MoneyError("stake_micro plus paid_charged_micro exceeds bill_micro")
     return stake + min(max(_balance(balance_micro) + paid, 0), paid)
 
 
@@ -959,6 +1034,10 @@ class SqliteJournal:
             and "requests_upstream_class_frozen" in triggers
             and "purchased_ever" in cols
             and "requests_purchased_ever_frozen" in triggers
+            and "stake_micro" in cols
+            and "requests_stake_micro_frozen" in triggers
+            and "demand_u_ppb" in cols
+            and "requests_demand_u_frozen" in triggers
             and all(c in cols for c, _ in (*_CACHE_COLUMNS_OPEN, *_CACHE_COLUMNS_USAGE))
             and "requests_detail_open_frozen" in triggers
             and "requests_detail_usage_frozen" in triggers
@@ -975,6 +1054,12 @@ class SqliteJournal:
         if "purchased_ever" not in cols:
             conn.execute(_PURCHASED_EVER_COLUMN)
             log.info("journal: added the additive column purchased_ever")
+        if "stake_micro" not in cols:
+            conn.execute(_STAKE_MICRO_COLUMN)
+            log.info("journal: added the additive column stake_micro")
+        if "demand_u_ppb" not in cols:
+            conn.execute(_DEMAND_U_COLUMN)
+            log.info("journal: added the additive column demand_u_ppb")
         for name, kind in (*_CACHE_COLUMNS_OPEN, *_CACHE_COLUMNS_USAGE):
             if name not in cols:
                 conn.execute(f"ALTER TABLE requests ADD COLUMN {name} {kind}")
@@ -982,6 +1067,8 @@ class SqliteJournal:
         for statement in _statements(
             _UPSTREAM_CLASS_TRIGGER
             + _PURCHASED_EVER_TRIGGER
+            + _STAKE_MICRO_TRIGGER
+            + _DEMAND_U_TRIGGER
             + _CACHE_TRIGGERS
             + _COMPAT_TABLE
             + _INPUT_SAMPLES_TABLE
@@ -1113,10 +1200,24 @@ class SqliteJournal:
 
     # ----------------------------------------------------------- Journal protocol
 
-    def open(self, row: JournalOpen, *, deadline_s: float | None = None) -> None:
+    def open(
+        self,
+        row: JournalOpen,
+        *,
+        deadline_s: float | None = None,
+        demand_u_ppb: int | None = None,
+    ) -> None:
         """Record an accepted request. Call this BEFORE the supplier; if it raises, do
-        not call the supplier. A second open for the same id changes nothing."""
+        not call the supplier. A second open for the same id changes nothing.
+
+        ``demand_u_ppb``: the demand fee's ``u`` the request was admitted with (tokenomics
+        v8, rule 2), recorded in the row's ``demand_u_ppb``; None (the fee switch off)
+        leaves it NULL."""
         vals = _open_values(row)
+        if demand_u_ppb is not None:
+            vals["demand_u_ppb"] = _amount(demand_u_ppb, "demand_u_ppb")
+            if vals["demand_u_ppb"] > 1_000_000_000:
+                raise MoneyError("demand_u_ppb must not exceed 1_000_000_000")
         deadline_ms = self._deadline_ms if deadline_s is None else _ms(deadline_s)
         if deadline_ms <= 0:
             raise ValueError("deadline_s must be positive")
@@ -1191,13 +1292,23 @@ class SqliteJournal:
             )
 
     def settled(
-        self, request_id: str, balance_micro: int, *, stake_micro: int = 0, exact: bool = True
+        self,
+        request_id: str,
+        balance_micro: int,
+        *,
+        stake_micro: int = 0,
+        paid_charged_micro: int | None = None,
+        exact: bool = True,
     ) -> None:
         """Billing confirmed. Only a USAGE_KNOWN row can become SETTLED.
 
         ``balance_micro`` is the balance billing reported after the charge; it fixes how
         much of the bill was collected (``collected_micro``, see the module docstring).
-        ``stake_micro`` is the part of the bill paid from a stake allowance.
+        ``stake_micro`` is the part of the bill paid from a stake allowance; it is
+        recorded in the row's ``stake_micro`` column (the payer split, ``payer_split``).
+        ``paid_charged_micro`` is the part actually charged to credit (None: ``bill -
+        stake``; 0 for an allowance-only stake settlement), passed by the settler from the
+        billing's report, never inferred here.
 
         ``exact`` is False when the balance may not be the one right after THIS charge: an
         earlier billing call for the row may have been applied and its answer lost, and
@@ -1216,19 +1327,31 @@ class SqliteJournal:
                 raise UnknownRequest(f"settled for a request that was never opened: {request_id}")
             if row["state"] == JournalState.USAGE_KNOWN.value:
                 bill_micro = billed_micro(row)
-                collected = collected_micro(bill_micro, balance, stake_micro=stake) if exact else 0
+                collected = (
+                    collected_micro(
+                        bill_micro,
+                        balance,
+                        stake_micro=stake,
+                        paid_charged_micro=paid_charged_micro,
+                    )
+                    if exact
+                    else 0
+                )
                 if not exact:
                     self._anomaly(conn, row, ANOMALY_COLLECTION_UNKNOWN)
+                if stake > bill_micro:
+                    raise MoneyError("stake_micro exceeds bill_micro")
                 conn.execute(
                     "UPDATE requests SET state = 'settled', settled_at_ms = ?, "
-                    "balance_micro = ?, bill_micro = ?, cost_micro = ?, collected_micro = ? "
-                    "WHERE request_id = ? AND state = 'usage_known'",
+                    "balance_micro = ?, bill_micro = ?, cost_micro = ?, collected_micro = ?, "
+                    "stake_micro = ? WHERE request_id = ? AND state = 'usage_known'",
                     (
                         max(self._now(), row["usage_known_at_ms"]),
                         balance,
                         bill_micro,
                         money.pico_to_micro_cost(row["cost_pico"]),
                         collected,
+                        stake,
                         request_id,
                     ),
                 )
@@ -1798,6 +1921,34 @@ class SqliteJournal:
             (_amount(epoch_index, "epoch_index"),),
         )
         return [_row(r) for r in rows]
+
+    def payer_split(self, epoch_index: int | None = None) -> dict[str, int]:
+        """Settled miner earnings of one epoch (or, with None, of the open epoch: the
+        finished miner rows not yet in one), split by who paid, in picodollars.
+
+        Each SETTLED miner row's effective earning (what the finalizer pays:
+        ``miner_earn_pico * min(collected, bill) // bill``, ``finalizer.artifact``) is split
+        by its ``stake_micro``: the lockers' part is ``min(effective, miner_earn_pico *
+        stake_micro // bill_micro)`` (rounded down; the stake part is always collected, so
+        an uncollected remainder is the buyers' alone), the buyers' part the rest. A row with NULL
+        ``stake_micro`` (settled before the column, or by older code) counts wholly as the
+        lockers' on the stake tier and wholly as the buyers' on any other. REJECTED and
+        ABANDONED rows earn nothing. Returns ``lockers_pico``, ``buyers_pico`` and
+        ``rows`` (the settled miner rows counted)."""
+        sql = (
+            "SELECT pay_tier, miner_earn_pico, bill_micro, collected_micro, stake_micro "
+            "FROM requests WHERE miner_hotkey IS NOT NULL AND state = 'settled' AND "
+        )
+        if epoch_index is None:
+            rows = self._read(sql + "epoch_index IS NULL")
+        else:
+            rows = self._read(sql + "epoch_index = ?", (_amount(epoch_index, "epoch_index"),))
+        lockers = buyers = 0
+        for r in rows:
+            part, effective = payer_split_row(dict(r))
+            lockers += part
+            buyers += effective - part
+        return {"lockers_pico": lockers, "buyers_pico": buyers, "rows": len(rows)}
 
 
 def _statements(script: str) -> Iterator[str]:

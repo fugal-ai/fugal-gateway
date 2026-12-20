@@ -16,6 +16,7 @@ from fugal_gateway.auth.btauth import HotkeySigner
 from fugal_gateway.handlers.credits import build_serve_credits
 from fugal_gateway.ledger import Reconciler, Settler
 from tests.fakes.chain import FakeChain
+from tests.fakes.miners import FakeMinerSupplier, miner_answering
 from tests.fakes.supabase import _wallet_state
 
 from . import world as W
@@ -33,6 +34,10 @@ OTHER_TOKEN = "tok-carol-CANARY-ACCESS-TOKEN"
 OTHER_USER = "00000000-0000-4000-8000-0000000ca201"
 
 COST_MICRO, BILL_MICRO = 412, 577  # the fake OpenRouter's $0.000412, x 1.4, rounded up
+# A fake miner route (``tests.fakes.miners``, $1 / $8 per million) for the default usage of
+# 12 in and 5 out at 0.40 / 3.20 per million (``tests.fakes.miners.MINER_PRICE``): cost 20.8
+# micro (21 rounded up), billed at cost + 5% (the market policy), 21.84, rounded up: 22.
+MINER_COST_MICRO, MINER_BILL_MICRO = 21, 22
 
 HOTKEY_ENV = {
     "FUGAL_GATEWAY_HOTKEY_REQUESTS": "1",
@@ -47,6 +52,9 @@ HOTKEY_ENV = {
 STAKE_ENV = {
     "FUGAL_GATEWAY_STAKE_ALLOWANCE": "1",
     "FUGAL_WALLET_LINK_SECRET": "link-secret-CANARY-0000",
+    # The stake tier needs every Fugal price capped at the official one (the
+    # cheapest-route guard): production's policy (deploy/env/pricing.market-2026-11-28.env).
+    "FUGAL_PRICING_POLICY": "aggregator=market",
 }
 
 
@@ -80,11 +88,27 @@ def build_credit_world(
     *,
     chain: FakeChain | None = None,
     clock: Clock | None = None,
+    miners: int = 0,
     **world_kw: Any,
 ) -> W.World:
     """``tests/app/world.py``'s gateway, with the credit features ``env`` switches on wired
-    in exactly as ``cli.build_gateway`` wires them (billing, settler, runtime, app)."""
+    in exactly as ``cli.build_gateway`` wires them (billing, settler, runtime, app).
+    ``miners``: that many fake miner workers serving ``W.MODEL`` (``tests.fakes.miners``;
+    worker ids ``w1``, ``w2``, ...; their upstreams in ``w.extra["miners"]``), since a
+    stake-tier or hotkey request is served by miners only (tokenomics v8)."""
+    if miners:
+        ups = [miner_answering(chunks=list(W.ANSWER)) for _ in range(miners)]
+        more = {
+            f"w{i + 1}": FakeMinerSupplier(f"w{i + 1}", up, product_id=W.MODEL)
+            for i, up in enumerate(ups)
+        }
+        world_kw["more_suppliers"] = {**world_kw.get("more_suppliers", {}), **more}
     w = W.build_world(tmp, **world_kw)
+    w.extra["miners"] = [
+        s.upstream
+        for s in (world_kw.get("more_suppliers") or {}).values()
+        if isinstance(s, FakeMinerSupplier)
+    ]
     w.sb.add_user(OTHER_TOKEN, OTHER_USER)
     billing, rt = build_serve_credits(
         env,

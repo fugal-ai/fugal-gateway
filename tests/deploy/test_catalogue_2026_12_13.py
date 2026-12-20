@@ -16,13 +16,14 @@ shipped, with the gateway's own loader. Nothing here reaches a network.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 
 import pytest
 
 from fugal_gateway.catalog import load_catalog
-from fugal_gateway.catalog.prices import price_row_from_json
+from fugal_gateway.catalog.prices import price_row_from_json, price_row_to_json
 from fugal_gateway.catalog.products import above_retail
 from fugal_gateway.contracts.money import LongContext, PriceRow
 from fugal_gateway.contracts.types import ProductKind
@@ -42,9 +43,96 @@ VBY = {m["id"]: m for m in VENICE}
 SBY = {m["id"]: m for m in SAYGM}
 
 
-def test_the_step_regenerates_the_saved_14a_catalogue_exactly():
+# The 8 OpenAI models SayGM lists with a single cache-write rate (``cache_write``): the step
+# as first written read only the 5-minute key and gave their rows no write rate (fixed
+# 2026-12-19, ``STEP.saygm_write_rates``; the shipped rows are corrected by
+# tools/catalog_2026_12_19_saygm_writes.py).
+SINGLE_WRITE = (
+    "openai/gpt-6-luna",
+    "openai/gpt-6.1-terra",
+    "openai/gpt-6.1-sol",
+    "openai/gpt-6.2-sol",
+    "openai/gpt-6.2-astra",
+    "openai/gpt-5.6-sol",
+    "openai/gpt-5.6-terra",
+    "openai/gpt-5.6-luna",
+)
+
+
+def test_the_step_regenerates_the_saved_14a_catalogue_but_for_the_fixed_write_rates():
+    """The saved 14a is what shipped. The step regenerates it exactly, except that since
+    the 2026-12-19 fix the SayGM rows of ``SINGLE_WRITE`` (ordering and shown rows) carry
+    SayGM's write rate; with that one rate taken out again, the rows are byte for byte the
+    saved ones (row id and hash included)."""
     doc = STEP.step(json.loads(BEFORE.read_text()), VENICE, SAYGM)
-    assert json.dumps(doc, indent=1) + "\n" == CATALOG_PATH.read_text()
+    saved = json.loads(CATALOG_PATH.read_text())
+    assert {k: v for k, v in doc.items() if k != "routes"} == {
+        k: v for k, v in saved.items() if k != "routes"
+    }
+    assert [r["route_id"] for r in doc["routes"]] == [r["route_id"] for r in saved["routes"]]
+    fixed = set()
+    for new, old in zip(doc["routes"], saved["routes"], strict=True):
+        if new == old:
+            continue
+        assert new["supplier_id"] == "saygm" and new["product_id"] in SINGLE_WRITE, new
+        for key in ("price", "shown_price"):
+            row = price_row_from_json(new[key], where=new["route_id"])
+            assert row.cache_write_pico == -(-row.in_pico * 5 // 4)  # 1.25 x input, rounded up
+            assert row.cache_write_1h_pico is None
+            back = dataclasses.replace(row, cache_write_pico=None)
+            assert price_row_to_json(back) == old[key], (new["route_id"], key)
+            fixed.add((new["product_id"], key))
+        assert {k: v for k, v in new.items() if k not in ("price", "shown_price")} == {
+            k: v for k, v in old.items() if k not in ("price", "shown_price")
+        }
+    assert fixed == {(p, k) for p in SINGLE_WRITE for k in ("price", "shown_price")}
+
+
+def test_saygm_rows_carry_every_write_rate_saygm_publishes():
+    """The generator's SayGM rows state the base-tier write rate SayGM publishes: its
+    5-minute write where it lists one (Anthropic, with the 1-hour write), else its only
+    write rate (OpenAI); a model SayGM lists no write rate for has none."""
+    doc = STEP.step(json.loads(BEFORE.read_text()), VENICE, SAYGM)
+    seen = {"5m": 0, "single": 0, "none": 0}
+    for r in doc["routes"]:
+        if r["supplier_id"] != "saygm":
+            continue
+        m = SBY[r["upstream_model"]]
+        blocks = [("price", m["pricing"]["dimensions"])]
+        if "shown_price" in r:
+            blocks.append(("shown_price", m["price_range"]["route_ceiling"]["dimensions"]))
+        for key, dims in blocks:
+            row = price_row_from_json(r[key], where=r["route_id"])
+            five = dims.get("cache_write_5m_per_mtok_ndollars")
+            single = dims.get("cache_write_per_mtok_ndollars")
+            hour = dims.get("cache_write_1h_per_mtok_ndollars")
+            if five is not None:
+                assert row.cache_write_pico == STEP.pico_ndollars(five), r["route_id"]
+                seen["5m"] += 1
+            elif single is not None:
+                assert row.cache_write_pico == STEP.pico_ndollars(single), r["route_id"]
+                seen["single"] += 1
+            else:
+                assert row.cache_write_pico is None, r["route_id"]
+                seen["none"] += 1
+            want_hour = None if hour is None else STEP.pico_ndollars(hour)
+            assert row.cache_write_1h_pico == want_hour, r["route_id"]
+    assert seen["5m"] and seen["single"] and seen["none"], seen
+
+
+def test_saygm_write_rates_prefers_the_5_minute_write_and_falls_back_to_the_only_one():
+    nd = 1_000_000_000  # $1 per million tokens, SayGM's unit
+    assert STEP.saygm_write_rates({}) == (None, None)
+    assert STEP.saygm_write_rates({"cache_write_per_mtok_ndollars": nd}) == (1_000_000, None)
+    both = {
+        "cache_write_5m_per_mtok_ndollars": 2 * nd,
+        "cache_write_per_mtok_ndollars": nd,
+        "cache_write_1h_per_mtok_ndollars": 3 * nd,
+    }
+    assert STEP.saygm_write_rates(both) == (2_000_000, 3_000_000)
+    lc = {"long_context_cache_write_per_mtok_ndollars": nd}
+    assert STEP.saygm_write_rates(lc) == (None, None)
+    assert STEP.saygm_write_rates(lc, "long_context_") == (1_000_000, None)
 
 
 def test_counts_and_suppliers():

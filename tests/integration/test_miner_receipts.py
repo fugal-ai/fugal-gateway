@@ -70,7 +70,8 @@ async def keyed_loop(tmp_path):
     loop = build_loop(tmp_path, relay=relay)
     worker_id = await loop.make_active()
     loaded = snap.load_snapshot(loop.miners.snapshot_path, now=loop.clock.t)
-    assert loaded.version == snap.VERSION
+    # No stake feature on: written as version 4 (no lockers' switches), read by every build.
+    assert loaded.version == snap.VERSION_ONE_POOL_GATE
     assert loaded.worker(worker_id).td_pubkey == TD_HEX  # the attested key, nothing else
     return loop, worker_id
 

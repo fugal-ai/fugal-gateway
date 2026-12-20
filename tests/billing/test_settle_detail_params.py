@@ -88,11 +88,19 @@ async def test_the_stake_tier_carries_the_detail_too(sb):
     sb.set_allowance("uid-1", 1_000_000)
     import dataclasses
 
+    from fugal_gateway.billing.allowance import StakeSettle
+
     info = dataclasses.replace(INFO, key_id=kid)
     async with sb.client() as http:
         billing = SupabaseBilling(http, sb.config(), settle_detail=True, stake=True)
         await billing.settle_detail(
-            ref="r3", principal=WHO, cost_micro=5, bill_micro=7, pay_tier=PayTier.STAKE, info=info
+            ref="r3",
+            principal=WHO,
+            cost_micro=5,
+            bill_micro=7,
+            pay_tier=PayTier.STAKE,
+            info=info,
+            stake=StakeSettle(),
         )
     (call,) = sb.calls_to(SETTLE_REQUEST)
     assert call.body["p_tier"] == "stake" and call.body["p_key_id"] == kid

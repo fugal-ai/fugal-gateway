@@ -45,7 +45,10 @@ the behaviour the gateway relies on):
 
 - ``POST /rest/v1/rpc/link_wallet``  ``{"p_user", "p_coldkey", "p_msg", "p_sig"}``; a coldkey
   already linked to ANOTHER user answers 409 (unique violation), the same pair is a no-op.
-- ``GET  /rest/v1/wallet_links``  ``select``, ``order``, ``limit``, ``offset``.
+- ``GET  /rest/v1/wallet_links``  ``select`` (``user_id``, ``coldkey``, ``verified_at``),
+  ``order``, ``limit``, ``offset``.
+- ``GET  /rest/v1/gateway_settlements``  ``ref=eq.<ref>``, ``select``: the stored settlement
+  (``bill_micro`` is the part charged to credit, ``stake_micro`` the allowance's).
 - ``GET  /rest/v1/stake_snapshots``  ``and=(day.gte.<d>,day.lte.<d>)``, ``limit``, ``offset``;
   rows carry ``stake_kind`` ('total' | 'locked').
 - ``POST /rest/v1/stake_snapshots``  a list of rows; any (coldkey, day) already stored
@@ -57,11 +60,11 @@ the behaviour the gateway relies on):
   with no grant).
 - ``settle_request`` with ``p_tier = "stake"`` draws ``p_stake_micro`` from today's allowance
   and ``p_bill_micro`` from credit. A stake part over the remaining allowance answers 400
-  with ``details: "insufficient_allowance"``; a bill part with credit <= 0 answers 400 with
-  ``details: "insufficient_credit"`` (stake tier only here, so the older paid-tier tests
-  keep their negative-balance behaviour). A stake-tier replay is the same settlement when
-  user, cost, tier and the TOTAL (stake + bill) match, whatever the split; otherwise 400
-  ``details: "replay_mismatch"``.
+  with ``details: "insufficient_allowance"``; the bill part is applied even when the
+  credit does not cover it (the balance can go negative; ``settle_request`` never raises
+  ``insufficient_credit``). A stake-tier replay is the same settlement when user, cost,
+  tier and key (``p_key_id``) match, whatever the amounts or their split; otherwise 400
+  ``details: "replay_mismatch"`` (the database's rule, fugal-web PR #107).
 
 Every ``/rest/v1`` call needs ``apikey`` and ``Authorization: Bearer`` equal to the service
 key, else 401.
@@ -111,6 +114,9 @@ GRANT_STAKE = "/rest/v1/rpc/grant_stake_allowance"
 STAKE_STATE = "/rest/v1/rpc/stake_allowance_state"
 WALLET_LINKS = "/rest/v1/wallet_links"
 STAKE_SNAPSHOTS = "/rest/v1/stake_snapshots"
+GATEWAY_SETTLEMENTS = "/rest/v1/gateway_settlements"
+# What a link's verified_at reads as when a test did not set one: long before any snapshot.
+OLD_LINK = "2026-01-01T00:00:00+00:00"
 
 
 @dataclass(frozen=True)
@@ -180,6 +186,9 @@ class FakeSupabase:
     detail_function: bool = True
     # stake allowance
     links: dict[str, tuple[str, str, str]] = field(default_factory=dict)  # coldkey -> (u,msg,sig)
+    # coldkey -> wallet_links.verified_at (ISO text); a link without one reads as verified
+    # long before any snapshot (``OLD_LINK``).
+    link_verified: dict[str, str] = field(default_factory=dict)
     snapshots: dict[tuple[str, date], tuple[int, int, str]] = field(default_factory=dict)
     grants: dict[tuple[str, date], tuple[int, Any]] = field(default_factory=dict)  # ->(micro,basis)
     stake_spent: dict[tuple[str, date], int] = field(default_factory=dict)
@@ -202,6 +211,7 @@ class FakeSupabase:
         STAKE_STATE,
         WALLET_LINKS,
         STAKE_SNAPSHOTS,
+        GATEWAY_SETTLEMENTS,
     )
 
     # ------------------------------------------------------------------ setup
@@ -252,8 +262,12 @@ class FakeSupabase:
     ) -> None:
         self.usage[(user_id, day or self.today)] = [requests, cost_micro]
 
-    def add_link(self, user_id: str, coldkey: str) -> None:
+    def add_link(self, user_id: str, coldkey: str, verified_at: str | None = None) -> None:
         self.links[coldkey] = (user_id, "", "")
+        if verified_at is not None:
+            self.link_verified[coldkey] = verified_at
+        else:
+            self.link_verified.pop(coldkey, None)
 
     def set_snapshot(
         self, coldkey: str, day: date, alpha_rao: int, block: int = 1, kind: str = "total"
@@ -356,8 +370,21 @@ class FakeSupabase:
         if path == STAKE_STATE and request.method == "POST":
             return self._stake_state(body or {})
         if path == WALLET_LINKS and request.method == "GET":
-            rows = [{"user_id": u, "coldkey": ck} for ck, (u, _, _) in sorted(self.links.items())]
+            columns = params.get("select", "user_id,coldkey").split(",")
+            rows = [
+                {
+                    c: {
+                        "user_id": u,
+                        "coldkey": ck,
+                        "verified_at": self.link_verified.get(ck, OLD_LINK),
+                    }[c]
+                    for c in columns
+                }
+                for ck, (u, _, _) in sorted(self.links.items())
+            ]
             return _json(200, _page(rows, params))
+        if path == GATEWAY_SETTLEMENTS and request.method == "GET":
+            return self._settlements_get(params)
         if path == STAKE_SNAPSHOTS and request.method == "GET":
             return self._snapshots_get(params)
         if path == STAKE_SNAPSHOTS and request.method == "POST":
@@ -486,14 +513,12 @@ class FakeSupabase:
                 prev.user_id != uid
                 or prev.cost_micro != cost
                 or prev.tier != tier
-                or prev.stake_micro + prev.bill_micro != stake + bill
+                or self.details.get(ref, {}).get("p_key_id") != kid
             ):
                 return _err400("replay_mismatch")
             return _json(200, self.balance(prev.user_id))
         if stake > 0 and stake > self.stake_remaining(uid):
             return _err400("insufficient_allowance")
-        if tier == "stake" and bill > 0 and self.balance(uid) <= 0:
-            return _err400("insufficient_credit")
         if stake > 0:
             key = (uid, self.today)
             self.stake_spent[key] = self.stake_spent.get(key, 0) + stake
@@ -525,7 +550,27 @@ class FakeSupabase:
         if held is not None and held[0] != uid:
             return _json(409, {"code": "23505", "message": "duplicate key value"})
         self.links[ck] = (uid, msg, sig)
+        self.link_verified[ck] = datetime.now(UTC).isoformat()
         return httpx.Response(204)
+
+    def _settlements_get(self, params: dict[str, str]) -> httpx.Response:
+        """``gateway_settlements`` read by ``ref=eq.`` (service role), the columns asked."""
+        ref = params.get("ref", "")
+        if not ref.startswith("eq."):
+            return _json(400, {"message": "fake needs ref=eq."})
+        s = self.settlements.get(ref[3:])
+        if s is None:
+            return _json(200, [])
+        columns = params.get("select", "ref").split(",")
+        values = {
+            "ref": ref[3:],
+            "user_id": s.user_id,
+            "cost_micro": s.cost_micro,
+            "bill_micro": s.bill_micro,
+            "tier": s.tier,
+            "stake_micro": s.stake_micro,
+        }
+        return _json(200, [{c: values[c] for c in columns}])
 
     def _grant(self, body: dict[str, Any]) -> httpx.Response:
         uid, day, micro = body.get("p_user"), body.get("p_day"), body.get("p_micro")

@@ -32,6 +32,18 @@ Rules (each one tested):
    would sell below cost. The maker's list price is the cap reference. Except on a route the
    catalog flags ``subsidized`` (2026-12-15): selling below cost is its point, bounded by the
    daily subsidy allowance (``billing.subsidy``), so the other rules alone apply to it.
+3b. **Nothing the catalog row states is lost** (2026-12-19). The source gives input, output
+   and at most a cached rate, and the state file stores only those. The serving side bills
+   a refreshed route from ``served_row``: those rates, plus the cache-write rates, the
+   long-context tier and the time windows of the route's CURRENT catalog row, raised where
+   needed so that no write is below its tier's input rate and no long-context rate below
+   the short-context rate of its class. Before, the refreshed row had none of them, and a
+   priced route billed cache writes at its input rate and long requests at short-context
+   rates. Known limits: after a supplier's cut, those classes stay at the catalog's rate (at
+   most list) until the catalog changes; nobody publishes the cut rate for them. The cached
+   rate, when the source gives none, is the one stored when the row was applied (the price
+   in force then), not the current catalog's: the previous build reads it from the file and
+   the bounds compare it.
 4. **Logged.** Every applied change is logged with its old and new rates and kept in the
    state file's ``history`` (the last 20 per route).
 5. **A call's price is fixed when it is priced.** The route object selection hands to the
@@ -85,9 +97,14 @@ from typing import Any
 
 import httpx
 
-from fugal_gateway.catalog.prices import make_price_row, price_row_from_json, price_row_to_json
+from fugal_gateway.catalog.prices import (
+    make_price_row,
+    price_row_from_json,
+    price_row_to_json,
+    with_extras,
+)
 from fugal_gateway.catalog.products import Catalog, above_retail
-from fugal_gateway.contracts.money import PriceRow
+from fugal_gateway.contracts.money import LongContext, PriceRow
 from fugal_gateway.contracts.types import SupplierRoute
 
 log = logging.getLogger("fugal_gateway.prices")
@@ -489,6 +506,10 @@ class PriceRefresher:
             entry["pending"] = {**_rates_json(found), "seen_at": int(self.now())}
             return
         row_id = f"refresh/{rid}/{stamp:%Y%m%dT%H%M%SZ}"
+        # Stored: only what the source states (input, output, cached). The serving side takes
+        # every other rate from the CURRENT catalog row each time it reads the file
+        # (``served_row``), so a later catalog correction is never overridden by a copy
+        # frozen here, and the previous build still reads this file (2026-12-19).
         new_row = make_price_row(row_id, found[0], found[1], found[2])
         entry["applied"] = price_row_to_json(new_row)
         entry["pending"] = None
@@ -645,10 +666,88 @@ def targets_for(
 # --------------------------------------------------------------------------- serving side
 
 
+def _clamped(row: PriceRow, below: PriceRow | None = None) -> PriceRow:
+    """``row``'s rates, each raised only where needed so that a cache write is never below
+    the tier's input rate and a 1-hour write never below its write; with ``below`` (the
+    short-context tier under a long-context one), no class below that tier's rate for it.
+    Every row in the catalog already satisfies this (checked 2026-12-19: write >= input,
+    1-hour >= write, long-context >= short-context, on all 125 retail, route and shown
+    rows), so a raised rate is never above what the supplier's own price structure implies
+    and never above list (the refreshed short-context rates are at or below list)."""
+    i, o, c = row.in_pico, row.out_pico, row.cached_in_pico
+    if below is not None:
+        i, o = max(i, below.in_pico), max(o, below.out_pico)
+        c = None if c is None else max(c, below.cached_rate)
+    w, w_floor = row.cache_write_pico, i if below is None else max(i, below.write_rate)
+    if w is not None or w_floor > i:
+        w = max(w or 0, w_floor)
+    w_eff = i if w is None else w
+    h, h_floor = (
+        row.cache_write_1h_pico,
+        w_eff if below is None else max(w_eff, below.write_1h_rate),
+    )
+    if h is not None or h_floor > w_eff:
+        h = max(h or 0, h_floor)
+    return PriceRow(
+        in_pico=i, out_pico=o, cached_in_pico=c, cache_write_pico=w, cache_write_1h_pico=h
+    )
+
+
+def served_row(refreshed: PriceRow, catalog_row: PriceRow | None) -> PriceRow:
+    """The row a route with an applied refreshed price is billed from (2026-12-19; the one
+    source of truth: ``PriceBook.row_for`` returns it, so selection, the cost, the bill, the
+    reservation and the lock guard all read it).
+
+    Input, output and cached rates are the refreshed row's (its cached rate, else the
+    catalog's); the cache-write rates, the long-context tier and the time windows are the
+    CURRENT catalog row's, since no price source states them, each raised only as
+    ``_clamped`` says (a supplier that raised its short-context rates within the refresh's
+    step must not leave a write, or a request just above the threshold, cheaper than the
+    tier below it). ``refreshed`` itself when that changes nothing; otherwise the row is
+    renamed ``<id>+<12 hex of the catalog row's hash>`` with its hash over its content."""
+    if catalog_row is None:
+        return refreshed
+    cached = refreshed.cached_in_pico
+    if cached is None:
+        cached = catalog_row.cached_in_pico
+    base = _clamped(
+        PriceRow(
+            in_pico=refreshed.in_pico,
+            out_pico=refreshed.out_pico,
+            cached_in_pico=cached,
+            cache_write_pico=catalog_row.cache_write_pico,
+            cache_write_1h_pico=catalog_row.cache_write_1h_pico,
+        )
+    )
+    lc = catalog_row.long_context
+    tier = None if lc is None else LongContext(lc.above_input_tokens, _clamped(lc.rates, base))
+
+    def build(row_id: str) -> PriceRow:
+        row = make_price_row(
+            row_id,
+            base.in_pico,
+            base.out_pico,
+            base.cached_in_pico,
+            base.cache_write_pico,
+            base.cache_write_1h_pico,
+        )
+        if tier is None and not catalog_row.windows:
+            return row
+        return with_extras(row, long_context=tier, windows=catalog_row.windows)
+
+    same = build(refreshed.row_id)
+    if same.sha256 == refreshed.sha256:
+        return refreshed
+    tag = catalog_row.sha256[:12] or "catalog"
+    return build(f"{refreshed.row_id}+{tag}")
+
+
 class PriceBook:
     """The serving process's view of the refreshed prices. ``row_for(route_id)`` is the
     applied row, or None (the catalog row stands). Re-reads the file when it changes. A row
-    above its product's list price is never served from here, whatever the file says."""
+    above its product's list price is never served from here, whatever the file says. With
+    the catalog, a row is served as ``served_row`` of it and the route's current catalog row:
+    the one row a refreshed route is billed, ordered, reserved and guarded from."""
 
     def __init__(
         self, path: str, catalog: Catalog | None = None, *, now: Callable[[], float] = time.time
@@ -689,7 +788,13 @@ class PriceBook:
         rows: dict[str, PriceRow] = {}
         checked: dict[str, int] = {}
         retail = {}
+        listed: dict[str, PriceRow | None] = {}
         if self._catalog is not None:
+            # Each route's catalog row (and, for ``<route>#shown``, its shown row): every
+            # rate the source does not give is taken from it (``served_row``).
+            for r in self._catalog.routes:
+                listed[r.route_id] = r.price
+                listed[r.route_id + SHOWN] = self._catalog.shown_prices.get(r.route_id) or r.price
             # A subsidized route's row may be above list (catalog ``subsidized``): the bill is
             # still capped at list, the house pays the rest within the day's allowance.
             retail = {
@@ -714,6 +819,11 @@ class PriceBook:
                 row = price_row_from_json(applied)
             except ValueError:
                 log.error("price book: route %s has a malformed row; catalog price stands", rid)
+                continue
+            try:
+                row = served_row(row, listed.get(rid))
+            except ValueError:
+                log.error("price book: route %s row cannot be served; catalog price stands", rid)
                 continue
             cap = retail.get(rid)
             if cap is not None and above_retail(row, cap):

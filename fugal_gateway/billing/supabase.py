@@ -53,6 +53,7 @@ from .allowance import (
     LedgerReadings,
     PlatformSpend,
     SettleOutcome,
+    StakeSettle,
     decide,
     monthly_ceiling_reached,
     with_readings,
@@ -485,6 +486,8 @@ class SupabaseBilling:
         self.usage_detail_on = usage_detail
         self._detail_off_until = 0.0  # an older web database: paused after its 404
         self._detail_warned = False
+        # In-doubt stake settlements whose stored split could not be read back.
+        self.stake_split_unread = 0
 
     def problems(self) -> list[str]:
         """Sentences for the operator's ``/health`` ``problems``: the web schema is older
@@ -652,11 +655,13 @@ class SupabaseBilling:
         bill_micro: int,
         pay_tier: PayTier,
         info: SettleInfo | None = None,
+        stake: StakeSettle | None = None,
     ) -> SettleOutcome:
         """``settle``, also reporting the part of the bill drawn from the stake allowance
-        (the settler records it: the stake part is always collected). ``info`` is sent only
-        with settle detail on, on every tier (a stake-tier settlement calls the same
-        ``settle_request`` through ``settle_stake``)."""
+        (the settler records it: the stake part is always collected) and the part charged
+        to credit. ``info`` is sent only with settle detail on, on every tier (a stake-tier
+        settlement calls the same ``settle_request`` through ``settle_stake``). ``stake``:
+        the stake tier's flags (``_settle_stake``); ignored on other tiers."""
         for name, v in (("cost_micro", cost_micro), ("bill_micro", bill_micro)):
             if isinstance(v, bool) or not isinstance(v, int) or v < 0:
                 raise ValueError(f"{name} must be a non-negative integer")
@@ -671,6 +676,7 @@ class SupabaseBilling:
                 cost_micro=cost_micro,
                 bill_micro=bill_micro,
                 info=info if self.settle_detail_on else None,
+                flags=stake,
             )
         if pay_tier is PayTier.FREE and bill_micro != 0:
             raise ValueError("a free-tier request is never billed")
@@ -710,6 +716,12 @@ class SupabaseBilling:
                 raise SettleRejected(str(e)) from e
             raise
 
+    @property
+    def takes_stake_settle(self) -> bool:
+        """The settler passes ``stake`` (``StakeSettle``) to ``settle_detail`` on the stake
+        tier only when this is true."""
+        return bool(self.stake)
+
     async def _settle_stake(
         self,
         *,
@@ -718,58 +730,153 @@ class SupabaseBilling:
         cost_micro: int,
         bill_micro: int,
         info: SettleInfo | None = None,
+        flags: StakeSettle | None = None,
     ) -> SettleOutcome:
         """Settle a stake-tier request: ``bill_micro`` (the whole charge) is drawn from
         today's remaining stake allowance first, and any remainder from paid credit. The
-        tier sent is always ``stake``; only the split varies.
+        tier sent is always ``stake``; only the split varies. Returns the balance, the
+        stake part and the part actually charged to credit (``SettleOutcome``).
 
         The split is computed from ``stake_allowance_state`` read now, not at the
         allowance check, so an allowance partly spent meanwhile by a concurrent request
         just moves more of the charge to paid credit.
 
+        ``flags`` (``StakeSettle``, from the settler, never guessed here; required: without
+        them this raises ``ValueError`` before anything is sent):
+
+        - ``allowance_only`` (an account that never bought credit, paid from its lock
+          alone, tokenomics v8): NOTHING is ever charged to credit. The stake part is
+          ``min(allowance left, bill)`` and the credit part 0; when the allowance is short,
+          the settlement takes what it covers (the journal then records only that as
+          collected and the miner is paid for that part alone).
+        - ``in_doubt`` (an earlier call for the row may have been applied): after the
+          settlement the split the database STORED (``gateway_settlements``: ``stake_micro``
+          and ``bill_micro``, the credit part) is read back and reported, since the database
+          accepts a stake replay with any split and returns only the balance. Unreadable:
+          the split computed here is reported, as before, and counted
+          (``stake_split_unread``); the journal records nothing as collected on an
+          in-doubt row either way (docs/CONTRACTS.md section 5).
+
         Refusals (``LedgerError.detail``, the database's machine code):
 
         - ``insufficient_allowance``: the allowance shrank between our read and the
-          settlement. Retry once with the WHOLE charge on paid credit (stake part 0).
-        - ``insufficient_credit``, or any other 400/409/422: permanent, ``SettleRejected``;
-          the journal records the request as REJECTED (served, never billed, kept for
-          audit). This is also where "allowance gone and no credit" ends.
+          settlement. Retry once with the WHOLE charge on paid credit (stake part 0); for
+          an allowance-only request, read the allowance again and settle what it covers
+          (down to 0), never on credit.
+        - ``bad_key``: the key is no longer the user's (deleted since the request was
+          served): settled again without it, as on the paid path.
+        - any other 400/409/422: permanent, ``SettleRejected``; the journal records the
+          request as REJECTED (served, never billed, kept for audit). ``settle_request``
+          never raises ``insufficient_credit``: the paid part is applied even when the
+          credit does not cover it, and the balance can go negative (the journal then
+          records what was collected).
         - anything else is transient and raised as is; the journal retries.
 
-        Replays: the database treats a stake-tier replay as the same settlement when user,
-        cost, tier and the TOTAL match, whatever the split. So a retry after a lost reply,
-        even from a restarted process that computes a different split, is accepted and
-        charged once.
+        Replays: the database (fugal-web PR #107) treats a stake-tier replay as the same
+        settlement when user, cost, tier and key match, whatever the amounts or their
+        split. So a retry after a lost reply, even from a restarted process that computes
+        a different split, is accepted and charged once.
         """
         from fugal_gateway.credits import rpc as stake_rpc
 
+        if not isinstance(flags, StakeSettle):
+            # Never a default: a caller that forgot the flags could otherwise move a
+            # never-purchased account's charge onto its starter credit for a miner. A
+            # ValueError is "certainly not applied" (``ledger.settle.not_applied``): the
+            # row stays unsettled and is retried, never charged wrongly.
+            raise ValueError("a stake-tier settlement needs explicit StakeSettle flags")
+        only = flags.allowance_only
         uid = principal.user_id
         st = await stake_rpc.stake_allowance_state(self.rest, uid)  # LedgerError: retried
         stake_part = min(st.remaining_micro, bill_micro)
 
         async def attempt(stake_micro: int) -> int:
-            return await stake_rpc.settle_stake(
-                self.rest,
+            paid = 0 if only else bill_micro - stake_micro
+            kw: dict[str, Any] = dict(
                 ref=ref,
                 user_id=uid,
                 cost_micro=cost_micro,
                 stake_micro=stake_micro,
-                bill_micro=bill_micro - stake_micro,
-                info=info,
+                bill_micro=paid,
             )
+            try:
+                return await stake_rpc.settle_stake(self.rest, info=info, **kw)
+            except LedgerError as e:
+                if not _bad_key(e, info):
+                    raise
+                # As on the paid path: the key is no longer the user's; the request was
+                # served and is settled all the same, without the key.
+                log.warning("settle: key not found for the user; settling without it")
+                return await stake_rpc.settle_stake(
+                    self.rest,
+                    info=dataclasses.replace(info, key_id=None),  # type: ignore[arg-type]
+                    **kw,
+                )
 
         try:
             try:
-                return SettleOutcome(await attempt(stake_part), stake_part)
+                balance = await attempt(stake_part)
             except LedgerError as e:
                 if e.detail != stake_rpc.INSUFFICIENT_ALLOWANCE or stake_part == 0:
                     raise
-                log.warning("stake allowance short at settlement; charging paid credit")
-                return SettleOutcome(await attempt(0), 0)
+                if not only:
+                    log.warning("stake allowance short at settlement; charging paid credit")
+                    stake_part = 0
+                    balance = await attempt(0)
+                else:
+                    # Never on credit: what the allowance covers now, else nothing.
+                    log.warning("stake allowance short at settlement; settling what it covers")
+                    st = await stake_rpc.stake_allowance_state(self.rest, uid)
+                    stake_part = min(st.remaining_micro, stake_part)
+                    try:
+                        balance = await attempt(stake_part)
+                    except LedgerError as e2:
+                        if e2.detail != stake_rpc.INSUFFICIENT_ALLOWANCE or stake_part == 0:
+                            raise
+                        stake_part = 0
+                        balance = await attempt(0)
         except LedgerError as e:
             if e.status in PERMANENT_SETTLE_STATUSES:
                 raise SettleRejected(str(e)) from e
             raise
+        paid = 0 if only else bill_micro - stake_part
+        if flags.in_doubt:
+            stored = await self._stored_split(ref, bill_micro)
+            if stored is not None:
+                stake_part, paid = stored
+        return SettleOutcome(balance, stake_part, paid)
+
+    async def _stored_split(self, ref: str, bill_micro: int) -> tuple[int, int] | None:
+        """The (stake part, credit part) ``gateway_settlements`` holds for ``ref``, or None
+        (logged and counted in ``stake_split_unread``) when it cannot be read or does not
+        fit the bill. A service-role read of two integers; never raises."""
+        try:
+            rows = await self.rest.call(
+                "/gateway_settlements",
+                "GET",
+                params={
+                    "select": "stake_micro,bill_micro",
+                    "ref": "eq." + SETTLE_REF_PREFIX + ref,
+                    "limit": "1",
+                },
+            )
+            row = _first_row(rows)
+            if row is None:
+                raise LedgerError("no settlement row")
+            stake = _int(row.get("stake_micro"), "stake_micro")
+            paid = _int(row.get("bill_micro"), "bill_micro")
+            if stake < 0 or paid < 0 or stake + paid > bill_micro:
+                raise LedgerError("the stored split does not fit the bill")
+        except Exception as e:  # noqa: BLE001 - the split computed here stands
+            self.stake_split_unread += 1
+            log.warning(
+                "stake settlement: the stored split could not be read back (%s); "
+                "stake_split_unread=%d",
+                type(e).__name__,
+                self.stake_split_unread,
+            )
+            return None
+        return stake, paid
 
     # ---------------------------------------------------------------- views
 

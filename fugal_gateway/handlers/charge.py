@@ -108,6 +108,14 @@ class Bill:
     cost: Cost
     charge: Charge
     note: str = "ok"
+    # Tokenomics v8, rule 2: the part of ``charge.bill_pico`` that is the demand fee and the
+    # card share (margin, never a cost): 0 without them. What the house absorbs is measured
+    # against the bill without it (``Run._held_to_reservation``).
+    fee_pico: int = 0
+
+    @property
+    def fee_free_bill_pico(self) -> int:
+        return self.charge.bill_pico - self.fee_pico
 
     @property
     def billed(self) -> bool:
@@ -216,11 +224,15 @@ def decide(
     bill_usage: Usage | None = None,
     cache_requested: bool = False,
     purchased_ever: bool | None = True,
+    demand_u_ppb: int = 0,
+    card_funded: bool = False,
 ) -> Decision:
     """What to record for one relayed call. ``delivered`` is whether the buyer received
     (or will receive) the answer, in whole or in part: false when they are being sent an
     error instead. ``enforce_model_echo`` says whether a model echo mismatch withholds the
-    bill (see the module docstring). Never raises."""
+    bill (see the module docstring). ``demand_u_ppb`` / ``card_funded``: the demand fee's
+    ``u`` frozen on the request at admission and whether card credit pays it (tokenomics
+    v8, rule 2; read on the paid tier only, ``compute_charge``). Never raises."""
     error = upstream_error(result)
     usage = result.usage
     if route.cls is SupplierClass.MINER and error == MSG_RELAY_CUT:
@@ -294,10 +306,17 @@ def decide(
     if cost is None:
         log.error("route %s: no price row can price this call; nothing billed", route.route_id)
         return _special(route, usage, None, POLICY_UNPRICED, estimated=True)
-    if route.cls is SupplierClass.MINER and purchased_ever is not True:
+    if (
+        route.cls is SupplierClass.MINER
+        and purchased_ever is not True
+        and pay_tier is not PayTier.STAKE
+    ):
         # A miner serves only accounts that have bought credit (2026-12-13, owner decision;
         # selection keeps every other account off miner routes). Reached only if that check
-        # failed: nothing is billed or earned, and the anomaly is logged.
+        # failed: nothing is billed or earned, and the anomaly is logged. Not on the stake
+        # tier (tokenomics v8, 2026-12-19: the lock is enough): such an account's stake-tier
+        # request is paid from its allowance alone (``Hold.allowance_only``), never from
+        # starter credit.
         log.error("route %s: a miner served an account that never bought credit", route.route_id)
         return _special(route, usage, cost, POLICY_UNPRICED, estimated=True)
     if (
@@ -310,7 +329,17 @@ def decide(
         # between selection and settlement), the answer is still billed and the miner
         # still paid, conservatively, and the anomaly is recorded (NOTE_MINER_ROW_ABOVE).
         try:
-            charge = capped_miner_charge(route, usage, retail, pricing, estimated=estimated)
+            charge = capped_miner_charge(
+                route,
+                usage,
+                retail,
+                pricing,
+                estimated=estimated,
+                pay_tier=pay_tier,
+                demand_u_ppb=demand_u_ppb,
+                card_funded=card_funded,
+            )
+            fee_free = capped_miner_charge(route, usage, retail, pricing, estimated=estimated)
         except (PricingError, MoneyError):
             return _special(route, usage, cost, POLICY_UNPRICED, estimated=True)
         log.error(
@@ -323,14 +352,16 @@ def decide(
             cost=Cost(charge.cost_pico, cost.source),
             charge=charge,
             note=NOTE_MINER_ROW_ABOVE,
+            fee_pico=max(0, charge.bill_pico - fee_free.bill_pico),
         )
     # ``bill_usage``: the usage the BUYER is billed for when it differs from what the
     # supplier reported (a resold route's usage capped at what the request could have
     # used, handlers/run.py). The cost stays the supplier's own; the list-price cap and
     # the journal's token counts follow the billed usage.
     billed = usage if bill_usage is None else bill_usage
-    try:
-        charge = compute_charge(
+
+    def priced(u: int, card: bool) -> Charge:
+        return compute_charge(
             route,
             billed,
             cost,
@@ -343,7 +374,15 @@ def decide(
             # A pinned prompt count read differently from detection: the official-price cap
             # is the smaller of the two readings', so a wrong pin can only lower a bill.
             cap_usage=None if result.estimated else result.usage_detected,
+            demand_u_ppb=u,
+            card_funded=card,
         )
+
+    try:
+        charge = priced(demand_u_ppb, card_funded)
+        fee = 0
+        if demand_u_ppb or card_funded:
+            fee = max(0, charge.bill_pico - priced(0, False).bill_pico)
     except (PricingError, MoneyError) as e:
         log.error(
             "route %s: the pricing policy cannot price this call (%s); nothing billed",
@@ -351,4 +390,4 @@ def decide(
             type(e).__name__,
         )
         return _special(route, usage, cost, POLICY_UNPRICED, estimated=True)
-    return Bill(usage=billed, cost=cost, charge=charge)
+    return Bill(usage=billed, cost=cost, charge=charge, fee_pico=fee)

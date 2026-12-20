@@ -86,6 +86,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -96,13 +97,16 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from fugal_gateway.catalog import Catalog
-from fugal_gateway.chain.reader import ChainReader, Head, PoolInputs
+from fugal_gateway.chain.reader import ChainReader, Head, PoolInputs, SubnetLockState, SubnetTao
 from fugal_gateway.config import (
     CHAIN_FAKE,
     EPOCH_INTERVAL_ENV,
     ConfigError,
+    CreditsConfig,
     MinerConfig,
 )
+from fugal_gateway.credits.grants import DayRecord
+from fugal_gateway.credits.lockstore import LockStore, epoch_record
 from fugal_gateway.finalizer import (
     ArtifactSigner,
     EpochClock,
@@ -118,6 +122,7 @@ from fugal_gateway.finalizer import (
     StateError,
     SubnetEpochClock,
 )
+from fugal_gateway.finalizer.artifact import check_artifact
 from fugal_gateway.finalizer.clock import EpochClockError
 from fugal_gateway.finalizer.epoch import (
     BUILT,
@@ -483,6 +488,17 @@ class GuardedChainReader:
 
     def locked_alpha_rao(self, netuid: int, coldkey: str, block: int) -> int:
         return self._call("locked_alpha_rao", netuid, coldkey, block)
+
+    def owner_locked_alpha_rao(
+        self, netuid: int, coldkey: str, owner_hotkey: str, block: int
+    ) -> int:
+        return self._call("owner_locked_alpha_rao", netuid, coldkey, owner_hotkey, block)
+
+    def subnet_lock_state(self, netuid: int, block: int) -> SubnetLockState:
+        return self._call("subnet_lock_state", netuid, block)
+
+    def subnet_tao(self, netuid: int, block: int) -> SubnetTao:
+        return self._call("subnet_tao", netuid, block)
 
     def gamma_spent(
         self, netuid: int, service_hotkey: str, customer_hotkey: str, block: int
@@ -1026,6 +1042,9 @@ class FeedbackJournal:
         fn = getattr(self._journal, "open_miner_rows_opened_before", None)
         return fn(at_ms) if callable(fn) else 0
 
+    def payer_split(self, epoch_index: int | None = None) -> dict[str, int]:
+        return self._journal.payer_split(epoch_index)
+
     def miner_answers_by_hotkey(self, not_served: Sequence[str]) -> dict[str, int]:
         """The new-miner ramp's read (registry/ramp.py), passed through."""
         return self._journal.miner_answers_by_hotkey(not_served)
@@ -1053,6 +1072,12 @@ class Seams:
 # reading, hence the margin); the pool is re-read from the chain this often.
 POOL_CLOSE_BP = 9_500
 POOL_REFRESH_S = 300
+
+
+def pool_switch_open(taken_nd: int, pool_nd: int) -> bool:
+    """Whether a switch is open: ``taken`` below ``POOL_CLOSE_BP`` of ``pool`` (exactly
+    ``taken * 10_000 // pool < POOL_CLOSE_BP``, the one gate's own test)."""
+    return pool_nd > 0 and taken_nd * 10_000 < POOL_CLOSE_BP * pool_nd
 
 
 @dataclass
@@ -1086,6 +1111,18 @@ class MinerControl:
     # for a pass whose journal read fails.
     _ramp_inputs: tuple[dict[str, int], dict[str, int]] | None = None
     _ramp_view: dict[str, Any] = field(default_factory=dict)
+    # Control's local record of the lock allowance (credits/lockstore.py): the day
+    # records the grant job writes and the per-epoch records written here after each
+    # published epoch. ``lock_day`` is the accessor the rest of the gateway uses.
+    lock_store: LockStore | None = None
+    _lock_view: dict[str, Any] = field(default_factory=lambda: {"last_error": None})
+    # Whether the pool's two switches (lockers', buyers') are written: with a stake feature
+    # on. The demand fee alone (FUGAL_GATEWAY_DEMAND_FEE) opens the lock records but leaves
+    # the snapshot as it was (version 4, one gate), so it never changes miner supply.
+    stake_switches: bool = True
+    # Rule 2's demand measure (credits/demand.py ``DemandWriter``) when the demand fee is on:
+    # computed after every finalizer tick from the lock records and written for serve.
+    demand: Any = None
 
     # ---- jobs
 
@@ -1233,21 +1270,44 @@ class MinerControl:
         return epoch
 
     def pool_state(self, now: int) -> dict[str, Any]:
-        """How full this epoch's miner pool is (2026-12-13, owner plan M6): the earnings
-        miners have collected since the last epoch closed (``unassigned_miner_rows``, each
-        as the finalizer will count it) over the pool the chain gives at the finalized
-        head (re-read every ``POOL_REFRESH_S``). At ``POOL_CLOSE_BP`` the snapshot closes
-        miner supply until the next epoch, so no miner is quietly paid below its price by a
-        pool that every miner's earnings are scaled down to fit. Unknown (the chain or the
-        journal unreadable): open, logged; earnings past the pool are then scaled as before."""
+        """How full this epoch's miner pool is (2026-12-13, owner plan M6), and the two
+        switches of the lockers' set-aside (tokenomics v8, rule 3, 2026-12-19).
+
+        ``open`` / ``fill_bp`` (unchanged): the earnings miners have collected since the
+        last epoch closed (``unassigned_miner_rows``, each as the finalizer will count it)
+        over the pool the chain gives at the finalized head (re-read every
+        ``POOL_REFRESH_S``; the earnings every call, i.e. every snapshot, 30 s). At
+        ``POOL_CLOSE_BP`` the snapshot closes miner supply until the next epoch, so no miner
+        is quietly paid below its price by a pool that every miner's earnings are scaled
+        down to fit.
+
+        With a stake feature on (the lock records are open), also, for the OPEN epoch,
+        from the same rows split by who paid (``journal.payer_split_row``: lockers =
+        the part a lock allowance paid, buyers = the rest) and the lockers' reserve of the
+        pool under TODAY's day record (``DayRecord.reserve``; 0 when today has no usable
+        record):
+
+            lockers_open = lockers + buyers           < 95% of pool   (== ``open``)
+            buyers_open  = buyers + max(reserve, lockers) < 95% of pool
+
+        so buyers can never take the part of the pool the lockers may still claim, and
+        lockers can always reach it. Failure (the chain, the journal or the lock records
+        unreadable): ``open`` and ``lockers_open`` fail OPEN, as the one gate always did
+        (earnings past the pool are then scaled as before); ``buyers_open`` fails CLOSED
+        (buyers go to Fugal's own routes, which is harmless; buyers entering the lockers'
+        reserve is not). With no stake feature on the switches are left out (the snapshot
+        stays version 4): both are then ``open`` (lockers 0, reserve 0)."""
         from fugal_gateway.contracts.money import pico_to_nano_earning
         from fugal_gateway.finalizer.artifact import (
             MECHID,
-            effective_earn_pico,
             pool_alpha_rao,
             pool_ndollars,
         )
+        from fugal_gateway.ledger.journal import payer_split_row
 
+        switches = getattr(self, "lock_store", None) is not None and getattr(
+            self, "stake_switches", True
+        )
         try:
             if self._pool_cache is None or now - self._pool_cache[1] >= POOL_REFRESH_S:
                 head = self.chain.finalized_head()
@@ -1260,19 +1320,51 @@ class MinerControl:
                     now,
                 )
             pool_nd = self._pool_cache[0]
-            earned = sum(
-                pico_to_nano_earning(effective_earn_pico(r))
-                for r in self.finalizer._journal.unassigned_miner_rows()
-            )
+            # One read; each row's effective earning (what the finalizer pays, rounded down
+            # to a nanodollar as before) split into its lockers' part and the rest, each
+            # part rounded down to a nanodollar: lockers + buyers == earned exactly.
+            earned = lockers = 0
+            for r in self.finalizer._journal.unassigned_miner_rows():
+                lock_pico, effective_pico = payer_split_row(r)
+                eff_nd = pico_to_nano_earning(effective_pico)
+                earned += eff_nd
+                lockers += min(eff_nd, pico_to_nano_earning(lock_pico))
+            reserve = self._todays_reserve(pool_nd, now) if switches else 0
         except Exception as e:  # noqa: BLE001 - an unreadable pool never stops the snapshot
             log.error(
                 "pool gate: the pool or the earnings could not be read (%s)", type(e).__name__
             )
-            return {"open": True, "fill_bp": None}
+            out: dict[str, Any] = {"open": True, "fill_bp": None}
+            if switches:
+                out.update(lockers_open=True, buyers_open=False)
+            return out
         if pool_nd <= 0:
-            return {"open": False, "fill_bp": None}
+            out = {"open": False, "fill_bp": None}
+            if switches:
+                out.update(lockers_open=False, buyers_open=False)
+            return out
         fill = earned * 10_000 // pool_nd
-        return {"open": fill < POOL_CLOSE_BP, "fill_bp": fill}
+        out = {"open": fill < POOL_CLOSE_BP, "fill_bp": fill}
+        if switches:
+            buyers = earned - lockers
+            out.update(lockers_open=pool_switch_open(lockers + buyers, pool_nd))
+            out.update(buyers_open=pool_switch_open(buyers + max(reserve, lockers), pool_nd))
+            out.update(lockers_nd=lockers, buyers_nd=buyers, reserve_nd=reserve)
+        return out
+
+    def _todays_reserve(self, pool_nd: int, now: int) -> int:
+        """The lockers' reserve of ``pool_nd`` under the day record of the UTC day ``now``
+        falls in (the grant job's clock): 0 when that day has no usable record (not taken
+        yet, or found not grantable: its lockers have no allowance). Raises when the lock
+        records cannot be read (the caller then closes the buyers' switch)."""
+        from datetime import UTC, datetime
+
+        store = self.lock_store
+        if store is None:
+            return 0
+        day = datetime.fromtimestamp(now, UTC).date()
+        record = store.usable_day(day)
+        return 0 if record is None else record.reserve(pool_nd)
 
     async def count_served(self) -> None:
         await asyncio.to_thread(self.feedback.run_once)
@@ -1292,7 +1384,92 @@ class MinerControl:
         # Read in the finalizer's own thread, right after it ran: nothing else writes
         # the state, so /health never walks it while it changes.
         self._finalizer_view = self._summarise(result)
+        self.record_lock_epochs()
+        if self.demand is not None:
+            self.demand.tick()  # never raises; its failure is in /health (demand_fee)
         return result
+
+    def demand_now(self) -> tuple[int | None, int | None]:
+        """The open epoch's index and the buyers' room of its pool (credits/demand.py:
+        ``usable - reserve`` of the pool the pool gate last read, under TODAY's day record),
+        each None when it cannot be read now (the demand measure then falls back to the
+        newest epoch record). Never raises."""
+        from fugal_gateway.credits.demand import room_ndollars
+
+        now = self.registry.now()
+        epoch: int | None = None
+        try:
+            head = self.chain.finalized_head()
+            epoch = self.finalizer._clock.epoch_index_for_block(head.block)
+        except Exception as e:  # noqa: BLE001 - the newest record's index + 1 instead
+            log.error("demand fee: the open epoch could not be read (%s)", type(e).__name__)
+        room: int | None = None
+        cache = self._pool_cache
+        if cache is not None and cache[0] > 0:
+            try:
+                room = room_ndollars(cache[0], self._todays_reserve(cache[0], now))
+            except Exception as e:  # noqa: BLE001 - the newest record's room instead
+                log.error("demand fee: today's reserve could not be read (%s)", type(e).__name__)
+        return epoch, room
+
+    # ---- the lock allowance's records
+
+    def lock_day(self, day: date | None = None) -> DayRecord | None:
+        """The lock allowance's day record (credits/grants.py ``DayRecord``): the given
+        UTC day's, or with None the newest. It carries the day's L (``l_numerator`` /
+        ``l_denominator``), ``pool_day_rao`` / ``pool_day_micro`` and ``reserve(pool)``.
+        None when there is none: no stake feature on (no store), not yet taken, or the day
+        was found not grantable (its L is never served)."""
+        store = self.lock_store
+        if store is None:
+            return None
+        try:
+            return store.usable_day(day) if day is not None else store.latest_day()
+        except Exception as e:  # noqa: BLE001 - "no record" rather than a failure
+            log.error("lock records: the day record could not be read (%s)", type(e).__name__)
+            return None
+
+    def record_lock_epochs(self, recent: int = ATTENTION_WINDOW_EPOCHS) -> int:
+        """Write the per-epoch lock record (credits/lockstore.py ``EpochRecord``) of every
+        recently PUBLISHED epoch that has none: the pool the finalizer used (its summary's
+        ``pool_ndollars``), the L of the epoch's own UTC day (none: unknown, reserve 0),
+        the lockers' reserve of that pool, and the journal's payer split of the epoch's
+        settled miner earnings. Idempotent (the first record of an epoch stands). NEVER
+        raises: it runs after the finalizer's tick, whose result stands whatever happens
+        here; a failure is logged, shown in ``/health`` (``lock_records.last_error``) and
+        retried on the next tick. Returns how many were written."""
+        store = self.lock_store
+        split = getattr(self.finalizer._journal, "payer_split", None)
+        if store is None or not callable(split):
+            return 0
+        written = 0
+        try:
+            for rec in self.finalizer_state.records()[-recent:]:
+                if rec.status != PUBLISHED or store.epoch(rec.epoch_index) is not None:
+                    continue
+                files = self.finalizer.artifact_files(rec.epoch_index)
+                if files is None:
+                    continue
+                summary = check_artifact(files)
+                end_block = self.finalizer._clock.boundary_block(rec.epoch_index + 1) - 1
+                store.put_epoch(
+                    epoch_record(
+                        epoch_index=rec.epoch_index,
+                        end_block=end_block,
+                        pool_ndollars=summary["pool_ndollars"],
+                        day=store.day_for_epoch_end(end_block),
+                        split=split(rec.epoch_index),
+                    )
+                )
+                written += 1
+            self._lock_view = {"last_error": None}
+        except Exception as e:  # noqa: BLE001 - a record never touches the finalizer
+            log.error(
+                "lock records: epoch records not written (%s); next tick tries again",
+                type(e).__name__,
+            )
+            self._lock_view = {"last_error": type(e).__name__}
+        return written
 
     def _summarise(self, result: JobResult | None) -> dict[str, Any]:
         records = self.finalizer_state.records()
@@ -1369,6 +1546,10 @@ class MinerControl:
                 # Only with a fallback node (chain/fallback.py): what it answered.
                 **({"fallback": self.chain.status()} if hasattr(self.chain, "status") else {}),
             },
+            # Only with a stake feature on (the lock records' store is open).
+            **({"lock_records": dict(self._lock_view)} if self.lock_store is not None else {}),
+            # Only with the demand fee on.
+            **({"demand_fee": self.demand.view()} if self.demand is not None else {}),
         }
 
     def needs_attention(self) -> bool:
@@ -1377,6 +1558,11 @@ class MinerControl:
 
     def close(self) -> None:
         self.store.close()
+        if self.lock_store is not None:
+            try:
+                self.lock_store.close()
+            except Exception as e:  # noqa: BLE001 - closing the rest must not depend on it
+                log.error("lock records: close failed (%s)", type(e).__name__)
 
 
 def jobs_view(runner: JobRunner) -> dict[str, dict[str, Any]]:
@@ -1500,6 +1686,22 @@ def build_miner_control(
         raise ConfigError(
             f"the registry database {miners.registry_db} cannot be opened ({type(e).__name__})"
         ) from None
+    # The lock allowance's local records (credits/lockstore.py): opened, and the file
+    # made, only with a stake feature on, so miner supply alone has no new file and no new
+    # way to fail at start.
+    credits = CreditsConfig.from_env(env)
+    lock_store: LockStore | None = None
+    stake_switches = credits.stake.enabled or credits.grants.enabled
+    # The demand fee (rule 2) reads the per-epoch records too, so it opens the store as well
+    # (with the lock off there are no day records: every reserve is 0).
+    if stake_switches or credits.demand.enabled:
+        try:
+            lock_store = LockStore(miners.lock_records_path)
+        except (sqlite3.Error, OSError) as e:
+            store.close()
+            raise ConfigError(
+                f"the lock records {miners.lock_records_path} cannot be opened ({type(e).__name__})"
+            ) from None
     epoch_firsts: dict[int, int] = {}
     try:
         registry = Registry(
@@ -1561,11 +1763,15 @@ def build_miner_control(
             finalizer.relays_for = store.relay_attestations
     except (AttestationConfigError, StateError, ValueError) as e:
         store.close()
+        if lock_store is not None:
+            lock_store.close()
         if isinstance(e, ConfigError):
             raise
         raise ConfigError(f"miner control: {e}") from None
     except BaseException:
         store.close()
+        if lock_store is not None:
+            lock_store.close()
         raise
     control = MinerControl(
         miners=miners,
@@ -1581,7 +1787,19 @@ def build_miner_control(
         blocks_per_epoch=bpe,
         epoch_first_written_ms=epoch_firsts,
         ramp=Ramp.from_settings(miners.ramp, miners.ramp_tiers),
+        lock_store=lock_store,
+        stake_switches=stake_switches,
     )
+    if credits.demand.enabled and lock_store is not None:
+        from fugal_gateway.credits.demand import DemandWriter, demand_path
+
+        store_ = lock_store
+        control.demand = DemandWriter(
+            records=lambda n: store_.epochs(last=n),
+            current=control.demand_now,
+            path=demand_path(miners.state_dir),
+            window_epochs=credits.demand.window_epochs,
+        )
     control._terms_key = control._terms_file_key()
     control._finalizer_view = control._summarise(None)
     return control

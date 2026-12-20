@@ -26,6 +26,10 @@ The shipped catalogue is `production-2026-12-14b` (`tools/catalog_2026_12_14.py`
 rejected every Gemini request in the 2026-12-14 route probe, so the seven Gemini models are
 sold through their 10a OpenRouter routes again (cost reported, capped at retail) and their
 SayGM routes are out until SayGM serves Gemini (owner, 2026-12-14).
+Catalogue `production-2026-12-19a` (`tools/catalog_2026_12_19_saygm_writes.py`, from 15d)
+gives the SayGM rows of the eight OpenAI models SayGM lists with a single cache-write rate
+(gpt-5.6 and gpt-6.x) that rate on the base tier; the 13a step had read only SayGM's
+5-minute write key, so those rows billed a write at the input rate below 272k tokens.
 The sections below still describe every supplier the gateway can drive.
 
 ## 1. Supplier classes and the two modes
@@ -314,6 +318,28 @@ supplier's own price or model list (never an inference call) and:
   the new baseline; `fugal-gateway prices show` prints the state;
 - logs every applied change with old and new rates and keeps it in the state file
   (`history`, the last 20 per route); a held price is logged once per new held value;
+- reads and stores input, output and (where the source has one) cached rates only. `serve`
+  bills a refreshed route from `pricefeed.served_row`: those rates plus the cache-write
+  rates, long-context tier and time windows of the route's CURRENT catalog row (so a catalog
+  correction of those reaches routes with an applied row at the next restart; the state
+  file format is unchanged, so a rollback reads it), each raised only where needed so that no write is
+  below its tier's input rate and no long-context rate below the short-context rate of its
+  class (2026-12-19; before, the refreshed row dropped them, so a priced route billed
+  cache writes at its input rate and long requests at its short-context rates). Known
+  limits: after a supplier's price cut, cache writes and long requests on that route stay
+  at the catalog's rate for those classes (at most list), since no one publishes a cut
+  rate for them; and when a supplier whose rows sit below list (SayGM) raises its rates,
+  the raised write or long-context rate is a floor (the new input rate), not the
+  supplier's true rate, which matters only for an answer costed on the row (no usable
+  reported cost) and the `/health` reported-above-row check, never for the lock guard
+  (which takes the lower of the catalog row and this one). The cached-read rate is the
+  exception to "current catalog": when the source gives none (Venice's and SayGM's never
+  do), the refresh stores the cached rate in force when it applied the row (as before
+  2026-12-19), so a later catalog correction of a cached rate does not reach a route with
+  an applied row until the state entry is replaced. Kept so the previous build still bills
+  cache reads from the file at that rate (not at the input rate) and the step and drift
+  bounds keep comparing a cached rate. `fugal-gateway prices show` prints the stored
+  three-rate row, not the row `serve` bills from;
 - keeps, per route, when the source last showed the price in force (`confirmed_at`). A failed
   or malformed read leaves the price in force and that time as they were, so its age shows
   (`/v1/prices` carries it as `price_checked_at`, docs/WEB_CONTRACT.md).

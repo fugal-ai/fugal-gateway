@@ -257,6 +257,12 @@ def inspect(post: Post, *, opts: vg.Options, say: Callable[[str], None] = print)
     say(f"base          {facts.base}")
     say(f"compose hash  {facts.compose_hash}")
     say(f"instance id   {facts.instance_id}")
+    say(f"quote version {facts.quote_version}")
+    if facts.quote_version != 4:
+        say(
+            "WARN  quote v5     a TD of release gateway-tdx-v2026.12.17b or older reads only "
+            "v4 quotes: it cannot hand its state to this TD, or take it back from it"
+        )
     say(f"approved      {facts.base}:{facts.compose_hash}")
     return facts
 

@@ -1,6 +1,8 @@
 """The stake allowance through the real ASGI app: the stake tier (free, then stake, then
 paid), a charge split between allowance and credit and settled once across failures,
-``/v1/me``'s stake fields, and the wallet-link routes."""
+``/v1/me``'s stake fields, and the wallet-link routes. Since tokenomics v8 the allowance
+pays only subnet miners, for named models (``tests/app/test_miners_only_rails.py``), so
+the stake-tier requests here name the model a fake miner serves."""
 
 import httpx
 import pytest
@@ -10,11 +12,11 @@ from tests.shape import assert_same_shape, load_fixture
 
 from . import world as W
 from .test_credits_support import (
-    BILL_MICRO,
     COLD,
     COLD_TAKEN,
-    COST_MICRO,
     HOTKEY_ENV,
+    MINER_BILL_MICRO,
+    MINER_COST_MICRO,
     OTHER_TOKEN,
     OTHER_USER,
     STAKE_ENV,
@@ -27,9 +29,12 @@ CHALLENGE = "/v1/wallet/link/challenge"
 VERIFY = "/v1/wallet/link/verify"
 
 
+NAMED = {"model": W.MODEL, "max_tokens": 100}  # served by the fake miner
+
+
 @pytest.fixture
 async def sw(tmp_path):
-    w = build_credit_world(tmp_path, STAKE_ENV)
+    w = build_credit_world(tmp_path, STAKE_ENV, miners=1)
     yield w
     await w.aclose()
 
@@ -45,24 +50,26 @@ async def test_order_is_free_then_stake_then_paid_and_only_free_avoids_miners(sw
     spy = SpySelector(sw.gw.selector)
     sw.gw.selector = spy
     sw.sb.set_credit(W.USER, 5_000_000)
-    sw.sb.set_allowance(W.USER, BILL_MICRO)  # exactly one answer's worth
+    sw.sb.set_allowance(W.USER, MINER_BILL_MICRO)  # exactly one miner answer's worth
     r1 = await sw.post(CHAT, W.chat())  # free answers left: free
     used_free(sw)
-    r2 = await sw.post(CHAT, W.chat())  # free used up, allowance left: stake
-    r3 = await sw.post(CHAT, W.chat())  # allowance spent: paid credit
+    r2 = await sw.post(CHAT, W.chat(**NAMED))  # free used up, allowance left: stake
+    r3 = await sw.post(CHAT, W.chat(**NAMED))  # allowance spent: paid credit
     tiers = [sw.row(r.json()["fugal"]["request_id"])["pay_tier"] for r in (r1, r2, r3)]
     assert tiers == ["free", "stake", "paid"]
     assert [i.free_tier for i in spy.inputs] == [True, False, False]
+    assert r2.json()["fugal"]["supplier"] == "w1"
     s2 = sw.settlements()["gw:" + r2.json()["fugal"]["request_id"]]
-    assert (s2.tier, s2.stake_micro, s2.bill_micro) == ("stake", BILL_MICRO, 0)
-    assert sw.sb.balance(W.USER) == 5_000_000 - BILL_MICRO  # only the paid one
+    assert (s2.tier, s2.stake_micro, s2.bill_micro) == ("stake", MINER_BILL_MICRO, 0)
+    paid = sw.row(r3.json()["fugal"]["request_id"])["bill_micro"]
+    assert sw.sb.balance(W.USER) == 5_000_000 - paid  # only the paid one
     assert sw.sb.stake_remaining(W.USER) == 0
 
 
 async def test_an_api_key_spends_the_allowance_too(sw):
     used_free(sw, W.KEY_USER)
     sw.sb.set_allowance(W.KEY_USER, 1_000_000)
-    r = await sw.post(CHAT, W.chat(), headers={"authorization": "Bearer " + W.API_KEY})
+    r = await sw.post(CHAT, W.chat(**NAMED), headers={"authorization": "Bearer " + W.API_KEY})
     assert sw.row(r.json()["fugal"]["request_id"])["pay_tier"] == "stake"
 
 
@@ -91,19 +98,20 @@ class LoseReplyOnce:
 
 @pytest.mark.parametrize("failure", ["down", "reply_lost"])
 async def test_a_split_charge_is_settled_once_across_a_failure_and_a_retry(tmp_path, failure):
-    w = build_credit_world(tmp_path, STAKE_ENV)
+    w = build_credit_world(tmp_path, STAKE_ENV, miners=1)
     try:
         used_free(w)
         w.sb.set_credit(W.USER, 5_000_000)
-        w.sb.set_allowance(W.USER, 100)  # covers part of one answer
+        w.sb.set_allowance(W.USER, 10)  # covers part of one answer
         if failure == "down":
             w.sb.fail(SETTLE_REQUEST, 503)
         else:
             transport = w.http._transport  # tests only: the fake's MockTransport
             transport.handler = LoseReplyOnce(transport.handler)
-        r = await w.post(CHAT, W.chat())
+        r = await w.post(CHAT, W.chat(**NAMED))
         assert r.status_code == 200
         rid = r.json()["fugal"]["request_id"]
+        assert r.json()["fugal"]["supplier"] == "w1"
         assert w.row(rid)["state"] == "usage_known"
         if failure == "down":
             assert w.settlements() == {}
@@ -117,11 +125,11 @@ async def test_a_split_charge_is_settled_once_across_a_failure_and_a_retry(tmp_p
         s = w.settlements()["gw:" + rid]
         assert (s.tier, s.cost_micro, s.stake_micro, s.bill_micro) == (
             "stake",
-            COST_MICRO,
-            100,
-            BILL_MICRO - 100,
+            MINER_COST_MICRO,
+            10,
+            MINER_BILL_MICRO - 10,
         )
-        assert w.sb.balance(W.USER) == 5_000_000 - (BILL_MICRO - 100)
+        assert w.sb.balance(W.USER) == 5_000_000 - (MINER_BILL_MICRO - 10)
         assert w.sb.stake_remaining(W.USER) == 0
     finally:
         await w.aclose()

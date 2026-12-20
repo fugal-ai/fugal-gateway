@@ -21,7 +21,15 @@ printing a loaded snapshot shows none of them, and the writer logs counts only.
 
 Versions
 --------
-Version 2 (written now) adds ``td_pubkey`` to every worker: the relay's ed25519 receipt
+Version 5 (2026-12-19, tokenomics v8) adds the lockers' set-aside to ``pool``: two required
+booleans, ``lockers_open`` and ``buyers_open`` (``control.MinerControl.pool_state``). It is
+written only while a stake feature is on; otherwise the writer still writes version 4,
+byte for byte what the build before wrote, so a serving build of either age reads it. A
+version 4 file loads with both switches equal to its one gate (``open``). A serving build
+older than version 5 refuses a version 5 file (and serves no miner): upgrade ``serve``
+before switching a stake feature on in ``control``.
+
+Version 2 adds ``td_pubkey`` to every worker: the relay's ed25519 receipt
 key (a PUBLIC key, 64 lowercase hex), copied from the registry's worker row, which is the
 key the relay's attestation bound (``attest`` refuses a worker whose attestation names any
 other). The field is optional in a version 2 record: the registry always writes it, and a
@@ -60,7 +68,11 @@ from .store import NodeSecret
 log = logging.getLogger("fugal_gateway.registry")
 
 SCHEMA_ID = "fugal.gateway.registry_snapshot/1"
-VERSION = 4
+VERSION = 5
+# Read for compatibility, and still WRITTEN while no stake feature is on (production
+# today): the pool object carries only ``open`` / ``fill_bp`` (no lockers' and buyers'
+# switches, 2026-12-19). A version 5 file is written only when the switches are given.
+VERSION_ONE_POOL_GATE = 4
 VERSION_NO_TD_KEY = 1  # read for compatibility; workers load with no receipt key
 VERSION_NO_TARGETS = 2  # read for compatibility; providers load with no target or logging
 # Read for compatibility: a route's price carries only input, output and cached input (a
@@ -199,7 +211,7 @@ def _schema_v4() -> dict[str, Any]:
     (2026-12-13): the 5-minute and 1-hour cache-write rates, ``long_context`` and
     ``windows`` (the catalog's shapes, ``catalog.prices.full_rates_json``)."""
     schema = _schema_v3()
-    schema["properties"]["version"] = {"const": VERSION}
+    schema["properties"]["version"] = {"const": VERSION_ONE_POOL_GATE}
     route = schema["properties"]["workers"]["items"]["properties"]["routes"]["items"]
     price = route["properties"]["price"]["properties"]
     price["cache_write_pico"] = {"type": ["integer", "null"], "minimum": 0}
@@ -236,9 +248,24 @@ def _schema_v4() -> dict[str, Any]:
     return schema
 
 
-_SNAPSHOT_SCHEMA: dict[str, Any] = _schema_v4()
+def _schema_v5() -> dict[str, Any]:
+    """Version 4 plus, in ``pool``, the lockers' set-aside (tokenomics v8, 2026-12-19):
+    ``lockers_open`` (requests paid from a lock allowance may use miner routes) and
+    ``buyers_open`` (card-paid and hotkey requests may), both required. ``open`` and
+    ``fill_bp`` keep their version 4 meaning."""
+    schema = _schema_v4()
+    schema["properties"]["version"] = {"const": VERSION}
+    pool = schema["properties"]["pool"]
+    pool["required"] = ["open", "lockers_open", "buyers_open"]
+    pool["properties"]["lockers_open"] = {"type": "boolean"}
+    pool["properties"]["buyers_open"] = {"type": "boolean"}
+    return schema
+
+
+_SNAPSHOT_SCHEMA: dict[str, Any] = _schema_v5()
 _VALIDATORS = {
     VERSION: jsonschema.Draft202012Validator(_SNAPSHOT_SCHEMA),
+    VERSION_ONE_POOL_GATE: jsonschema.Draft202012Validator(_schema_v4()),
     VERSION_BASE_PRICES: jsonschema.Draft202012Validator(_schema_v3()),
     VERSION_NO_TARGETS: jsonschema.Draft202012Validator(_schema_v2()),
     VERSION_NO_TD_KEY: jsonschema.Draft202012Validator(_SNAPSHOT_SCHEMA_V1),
@@ -267,7 +294,9 @@ class SnapshotRoute:
     product_id: str
     upstream_model: str
     provider: str
-    price: PriceRow  # retail less the discount; row_id and sha256 name the retail row
+    # Retail less the discount (no cache-write rate where caching is not automatic:
+    # registry.offers.miner_price); row_id and sha256 name the retail row.
+    price: PriceRow
     discount_bp: int
     caps: frozenset[str]
 
@@ -346,6 +375,12 @@ class RegistrySnapshot:
     # basis points, or None when unknown (the pool is then treated as open).
     pool_open: bool = True
     pool_fill_bp: int | None = None
+    # The lockers' set-aside (tokenomics v8, version 5, 2026-12-19): whether requests paid
+    # from a lock allowance (``lockers_open``) and card-paid or hotkey requests
+    # (``buyers_open``) may use miner routes this epoch. A version 4 file (or one with no
+    # pool) carries neither: both are then ``pool_open``, the one gate it does carry.
+    lockers_open: bool = True
+    buyers_open: bool = True
     # The billing epoch to stamp on relay calls (receipts version 2), or None (an older
     # control process, or the chain unreadable when the file was written).
     epoch_index: int | None = None
@@ -453,6 +488,15 @@ def snapshot_document(
     }
     if pool is not None:
         doc["pool"] = {"open": bool(pool["open"]), "fill_bp": pool.get("fill_bp")}
+        if "lockers_open" in pool or "buyers_open" in pool:
+            # The two switches (version 5). Without them the file stays version 4, which
+            # every serving build reads (a restart in either order keeps its miners).
+            doc["pool"]["lockers_open"] = bool(pool["lockers_open"])
+            doc["pool"]["buyers_open"] = bool(pool["buyers_open"])
+        else:
+            doc["version"] = VERSION_ONE_POOL_GATE
+    else:
+        doc["version"] = VERSION_ONE_POOL_GATE
     if epoch_index is not None:
         doc["epoch_index"] = int(epoch_index)
     return doc
@@ -497,11 +541,18 @@ def _refuse_float(text: str) -> Any:
     raise SnapshotMalformed("a float in the snapshot: amounts are integer picodollars")
 
 
+# What the writer may write: the current version, or version 4 while no stake feature is on
+# (``snapshot_document``), so a serving build from before the switches still reads it.
+_WRITABLE = (VERSION, VERSION_ONE_POOL_GATE)
+
+
 def _validate(document: Any, *, writing: bool = False) -> int:
     """Check the document against the schema of its version; return the version. A writer
-    is held to the current version; a reader also accepts ``VERSION_NO_TD_KEY``."""
+    is held to the current version (or version 4, ``_WRITABLE``); a reader also accepts the
+    older ones."""
     version = document.get("version") if isinstance(document, dict) else None
-    if writing or type(version) is not int or version not in _VALIDATORS:
+    allowed = _WRITABLE if writing else _VALIDATORS
+    if type(version) is not int or version not in allowed:
         version = VERSION  # an unknown version fails this schema's "const" rule
     validator = _VALIDATORS[version]
     err = jsonschema.exceptions.best_match(validator.iter_errors(document))
@@ -582,13 +633,17 @@ def parse_snapshot(raw: bytes | str, *, now: int, max_age_s: int = DEFAULT_MAX_A
             VERSION,
         )
     pool = doc.get("pool") or {}
+    pool_open = bool(pool.get("open", True))
     return RegistrySnapshot(
         written_at=doc["written_at"],
         workers=tuple(workers),
         catalog_sha256=doc.get("catalog_sha256", ""),
         version=version,
-        pool_open=bool(pool.get("open", True)),
+        pool_open=pool_open,
         pool_fill_bp=pool.get("fill_bp"),
+        # An older file (version 4, or no pool): the one gate it carries is both switches.
+        lockers_open=bool(pool.get("lockers_open", pool_open)),
+        buyers_open=bool(pool.get("buyers_open", pool_open)),
         epoch_index=doc.get("epoch_index"),
     )
 

@@ -230,15 +230,34 @@ def venice_row(pid: str, spec: Mapping[str, Any]) -> PriceRow:
     )
 
 
+def saygm_write_rates(d: Mapping[str, Any], prefix: str = "") -> tuple[int | None, int | None]:
+    """SayGM's published cache-write rates in one ``dimensions`` block (``prefix``
+    ``"long_context_"`` for its long-context tier): (write, 1-hour write) picodollars per
+    token, None where it publishes none. The write is the 5-minute write where SayGM
+    publishes one (Anthropic), else its only write rate (``cache_write``: OpenAI), the same
+    fallback ``tools.catalog_2026_12_15_context`` uses for the long-context tier.
+
+    Fixed 2026-12-19: this step first read only the 5-minute key, so the 8 OpenAI models
+    SayGM lists with a single ``cache_write`` rate got no base-tier write rate (their rows
+    then billed writes at the input rate). The rows that shipped are corrected by
+    ``tools.catalog_2026_12_19_saygm_writes``."""
+    g = lambda k: None if d.get(k) is None else pico_ndollars(d[k])  # noqa: E731
+    write = g(f"{prefix}cache_write_5m_per_mtok_ndollars")
+    if write is None:
+        write = g(f"{prefix}cache_write_per_mtok_ndollars")
+    return write, g(f"{prefix}cache_write_1h_per_mtok_ndollars")
+
+
 def _dims_row(row_id: str, d: Mapping[str, Any]) -> PriceRow:
     g = lambda k: None if d.get(k) is None else pico_ndollars(d[k])  # noqa: E731
+    write, write_1h = saygm_write_rates(d)
     return _row(
         row_id,
         g("input_per_mtok_ndollars"),
         g("output_per_mtok_ndollars"),
         g("cache_read_per_mtok_ndollars"),
-        g("cache_write_5m_per_mtok_ndollars"),
-        g("cache_write_1h_per_mtok_ndollars"),
+        write,
+        write_1h,
     )
 
 

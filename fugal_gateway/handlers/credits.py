@@ -16,7 +16,9 @@ only place that knows how they fit together:
 - **Control.** ``credit_jobs`` is registered with ``register_job_factory``: the gamma
   reader on a timer and the daily stake snapshot and grant job, each only when switched
   on. A chain outage skips the run and is reported (a warning, and the job's failure
-  count in the runner's status); nothing is granted or credited from a failed read.
+  count in the runner's status); nothing is granted or credited from a failed read. The
+  grant job needs miner supply on: the allowance is a share of the day's miner pool, read
+  through the miner side's reader, and its day records live in the miner state directory.
 
 Everything is off by default: with every switch off, ``build_serve_credits`` returns the
 billing it was given and no runtime, ``credit_jobs`` returns no job, and the application
@@ -64,6 +66,8 @@ from fugal_gateway.config import (
 from fugal_gateway.contracts.types import Principal, PrincipalKind
 from fugal_gateway.credits import rpc as stake_rpc
 from fugal_gateway.credits.gamma import CreditStatus, GammaReader, GammaRunReport, KnownHotkeys
+from fugal_gateway.credits.grants import epochs_per_day, midnight
+from fugal_gateway.credits.lockstore import LockStore
 from fugal_gateway.credits.service_doc import build_service_doc
 from fugal_gateway.credits.stake import GrantJobResult, WalletLinker, run_grant_job, utc_today
 from fugal_gateway.handlers.jobs import PeriodicJob, register_job_factory
@@ -76,6 +80,9 @@ REFRESH_TIMEOUT_S = 5.0  # an on-demand gamma read holds a request; never for lo
 LINK_RATE_PER_MIN = 20  # wallet-link calls per signed-in user per minute
 JOB_GAMMA = "gamma-credit"
 JOB_GRANTS = "stake-grants"
+# A day's lock snapshot later than this after 00:00 UTC (or still missing) is a problem
+# in /health: the job keeps retrying, but a mid-day snapshot must be visible.
+LATE_SNAPSHOT_S = 15 * 60
 
 
 class CreditJobSkipped(RuntimeError):
@@ -450,47 +457,113 @@ class GammaJob:
 
 
 class StakeGrantJob:
-    """The daily stake snapshot and grant, run once per UTC day.
+    """The daily lock snapshot and grant (``credits.stake.run_grant_job``), run once per
+    UTC day.
 
-    The runner calls ``run`` every ``check_interval_s``; the first run of a UTC day does
-    the work and later runs that day do nothing. A run that could not finish (the chain
-    snapshot failed, or a grant call failed) leaves the day open, so the next check runs
-    it again: ``run_grant_job`` is safe to repeat (a day's snapshot is written once, and
-    the database keeps the first grant per user and day). A restarted control process
-    runs the day again for the same reason."""
+    The runner calls ``run`` every ``check_interval_s`` (60 s, so the snapshot lands
+    within about a minute of 00:00 UTC); the first run of a UTC day does the work and
+    later runs that day do nothing. A run that could not finish (a chain read failed, or a
+    grant call failed) leaves the day open, so the next check runs it again, with a fresh
+    block if nothing was stored: ``run_grant_job`` is safe to repeat (the day record and
+    the day's snapshot rows are written once; a day with a record reads no chain; the
+    database keeps the first grant per user and day). A restarted control process runs the
+    day again for the same reason. ``store`` is control's local store
+    (``credits.lockstore.LockStore``); ``n_epochs`` the epochs in a day."""
 
     def __init__(
-        self, chain: Any, rest: SupabaseRest, rules: Any, *, clock: Callable[[], float] = time.time
+        self,
+        chain: Any,
+        rest: SupabaseRest,
+        rules: Any,
+        *,
+        store: LockStore,
+        n_epochs: int,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self.chain = chain
         self.rest = rest
         self.rules = rules
+        self.store = store
+        self.n_epochs = n_epochs
         self.clock = clock
         self.done_day: date | None = None
         self.last: GrantJobResult | None = None
+        self._warned_owner = False
+
+    def problems(self) -> list[str]:
+        """What a person should look at, for ``/health`` (no address, no user): a day not
+        grantable, today's snapshot missing or taken more than ``LATE_SNAPSHOT_S`` after
+        00:00 UTC, and the chain's subnet owner not in ``FUGAL_OWNER_COLDKEYS``."""
+        out = []
+        res = self.last
+        if res is not None and res.not_grantable:
+            out.append(f"{res.day.isoformat()}: {res.reason}")
+        now = int(self.clock())
+        today = utc_today(self.clock)
+        try:
+            record = self.store.day(today)
+        except Exception as e:  # noqa: BLE001 - a health read never fails the answer
+            out.append(f"the lock records cannot be read ({type(e).__name__})")
+            record = None
+        else:
+            if record is None and now - midnight(today) > LATE_SNAPSHOT_S:
+                out.append(
+                    f"{today.isoformat()}: no lock snapshot yet, {now - midnight(today)} s "
+                    "after 00:00 UTC"
+                )
+            elif record is not None and record.late_s > LATE_SNAPSHOT_S:
+                out.append(
+                    f"{today.isoformat()}: the lock snapshot was taken {record.late_s} s "
+                    f"after 00:00 UTC (block {record.block})"
+                )
+        if res is not None and res.subnet_owner_configured is False:
+            out.append(
+                "the chain's subnet owner coldkey is not in FUGAL_OWNER_COLDKEYS (it is "
+                "excluded anyway); add it"
+            )
+        return out
 
     async def run(self) -> None:
         day = utc_today(self.clock)
         if self.done_day == day:
             return
         res = await run_grant_job(
-            day=day, chain=self.chain, rest=self.rest, config=self.rules, today=day
+            day=day,
+            chain=self.chain,
+            rest=self.rest,
+            config=self.rules,
+            store=self.store,
+            n_epochs=self.n_epochs,
+            today=day,
+            clock=self.clock,
         )
         self.last = res
-        if res.snapshot is not None and not res.snapshot.ok:
-            log.warning("stake grants for %s skipped: %s", day.isoformat(), res.reason)
-            raise CreditJobSkipped("stake snapshot failed")
+        if res.subnet_owner_configured is False and not self._warned_owner:
+            self._warned_owner = True
+            log.warning(
+                "lock grants: the chain's subnet owner coldkey is not in FUGAL_OWNER_COLDKEYS; "
+                "it is excluded anyway, but add it so the setting says what the rule does"
+            )
+        if not res.ok and not res.failed:
+            log.warning("lock grants for %s skipped: %s", day.isoformat(), res.reason)
+            raise CreditJobSkipped(
+                "lock snapshot not taken" if not res.not_grantable else "day not grantable"
+            )
         if res.failed:
-            log.warning("stake grants for %s incomplete: %s", day.isoformat(), res.reason)
+            log.warning("lock grants for %s incomplete: %s", day.isoformat(), res.reason)
             raise CreditJobSkipped("some grant calls failed")
         self.done_day = day
         log.info(
-            "stake grants for %s: %d users linked, %d qualifying, %d granted, %d micro%s",
+            "lock grants for %s at block %s (%s): %d users linked, %d qualifying, %d granted, "
+            "%d micro of a %d micro pool%s",
             day.isoformat(),
+            res.block,
+            res.source,
             res.users,
             res.qualifying,
             len(res.granted),
             res.granted_micro,
+            res.pool_day_micro,
             f" ({res.reason})" if res.reason else "",
         )
 
@@ -533,15 +606,22 @@ class ControlCredits:
             res, done = self.grants.last, self.grants.done_day
             out["stake_grants"] = {
                 "done_day": None if done is None else done.isoformat(),
+                "problems": self.grants.problems(),
                 "last": None
                 if res is None
                 else {
                     "day": res.day.isoformat(),
                     "ok": res.ok,
+                    "source": res.source,
+                    "block": res.block,
                     "users": res.users,
                     "qualifying": res.qualifying,
                     "granted": len(res.granted),
                     "granted_micro": res.granted_micro,
+                    "pool_day_micro": res.pool_day_micro,
+                    "late_s": res.late_s,
+                    "dropped_links": res.dropped_links,
+                    "subnet_owner_configured": res.subnet_owner_configured,
                     "failed": len(res.failed),
                     "reason": res.reason or None,
                 },
@@ -578,7 +658,18 @@ def credit_jobs(ctx: Any) -> list[PeriodicJob]:
         credits.gamma = GammaJob(GammaReader(chain, rest, cfg.gamma_reader.gamma))
         jobs.append(PeriodicJob(JOB_GAMMA, cfg.gamma_reader.interval_s, credits.gamma.run, True))
     if cfg.grants.enabled:
-        credits.grants = StakeGrantJob(chain, rest, cfg.grants.rules)
+        # The check above refused a start without miner supply: the grants read the pool
+        # through the miner side's reader and keep their records in its state directory.
+        miners = ctx.miners
+        if miners is None:
+            raise ConfigError("FUGAL_GATEWAY_STAKE_GRANTS needs miner supply on")
+        credits.grants = StakeGrantJob(
+            chain,
+            rest,
+            cfg.grants.rules,
+            store=miners.lock_store,
+            n_epochs=epochs_per_day(miners.blocks_per_epoch),
+        )
         jobs.append(PeriodicJob(JOB_GRANTS, cfg.grants.check_interval_s, credits.grants.run, True))
     ctx.credits = credits
     return jobs

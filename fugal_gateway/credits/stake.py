@@ -18,21 +18,15 @@ same text works with a browser wallet (``signRaw`` wraps it in ``<Bytes>``) and 
 ``btcli wallet sign`` (raw bytes); ``chain/keys.py`` accepts both forms. Idea (not code)
 from fugal-bot-controller ``app/auth.py``.
 
-Snapshots and grants
---------------------
-Once per UTC day the snapshot job reads every linked coldkey's stake on the subnet at
-ONE finalized block through the ``ChainReader`` protocol and inserts a
-``stake_snapshots`` row per coldkey, once per day (a day that has rows is never
-snapshotted again). The grant job then reads the last ``WINDOW_DAYS`` of snapshot rows
-back from the database and computes every number from those rows alone (never from
-memory or from the current links), so a rerun computes exactly what the first run did.
-It calls ``grant_stake_allowance`` for each user; the first grant per (user, day)
-stands.
-
-A chain read failure writes no snapshot and grants nothing (and the result says so).
-A crash midway is safe: rerunning the job for the same day skips the chain when the
-day's snapshots are already stored and re-sends the same grants, which the database
-ignores for users already granted.
+Snapshot and grants
+-------------------
+Once per UTC day the grant job (``run_grant_job``) takes one finalized block, reads at it
+everything the day needs (the pool inputs, the subnet's locks, Fugal Labs' own stake),
+stores a day record in control's local store (``credits.lockstore``), inserts one
+``stake_snapshots`` row (kind ``locked``) per linked coldkey, and grants each user
+``credits.grants.allowance_micro``. Nothing is written unless every read succeeded. A
+rerun for a day with a record reads no chain and sends the same grants; the database keeps
+the first grant per (user, day). The rule and its bound are in ``credits.grants``.
 """
 
 from __future__ import annotations
@@ -58,17 +52,19 @@ from fugal_gateway.contracts.types import Principal
 
 from . import rpc
 from .grants import (
-    WINDOW_DAYS,
-    GrantInputs,
+    KIND_LOCKED,
+    SECONDS_PER_BLOCK,
+    DayRecord,
     SnapRow,
     StakeConfig,
-    compute_grants,
+    build_day_record,
+    compute_allowances,
+    excluded_set,
     grant_basis,
-    stake_kind,
-    user_stakes,
-    window,
-    window_stakes,
+    granted_links,
+    user_locks,
 )
+from .lockstore import LockStore
 
 log = logging.getLogger(__name__)
 
@@ -82,11 +78,12 @@ _MESSAGE = re.compile(
     r"(?P<host>[a-z0-9.-]{1,253}) asks you to link Bittensor wallet"
     r" (?P<coldkey>[1-9A-HJ-NP-Za-km-z]{40,60})"
     r" to Fugal account (?P<user>[A-Za-z0-9-]{1,64}) for the stake allowance\."
-    r" Signing is free and is not a transaction\."
+    r" Signing is not a transaction: it costs nothing and moves no funds\."
     r" Nonce: (?P<nonce>[A-Za-z0-9]{24}) \| Expires: (?P<expires>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)"
     r" \| Tag: (?P<tag>[0-9a-f]{32})"
 )
 _HEX = re.compile(r"[0-9a-fA-F]+")
+_JSON_SIG = re.compile(r'"(signed_message|signature)"\s*:\s*"([0-9a-fA-Fx\s]+)"')
 
 
 class LinkError(ValueError):
@@ -114,9 +111,13 @@ class Challenge:
             "nonce": self.nonce,
             "coldkey": self.coldkey,
             "expires_at": _iso(self.expires_at),
+            # btcli 11.x: ``--wallet`` is the global wallet option and ``wallet sign`` signs
+            # with the coldkey unless ``--use-hotkey`` is given; ``--json`` prints
+            # ``signed_message``, which ``parse_signature`` reads from the pasted output.
+            # (Older btcli spelled the wallet option ``--wallet-name``.) No angle brackets
+            # in the placeholder: ``<`` is a shell redirection.
             "btcli_command": (
-                "btcli wallet sign --wallet-name <your-wallet> --no-use-hotkey "
-                f"--message '{self.message}'"
+                f"btcli wallet sign --wallet YOUR_WALLET --message '{self.message}' --json"
             ),
         }
 
@@ -178,7 +179,8 @@ def issue_challenge(
     tag = _tag(secret, host, user_id, coldkey, n, expires)
     message = (
         f"{host} asks you to link Bittensor wallet {coldkey} to Fugal account {user_id} "
-        "for the stake allowance. Signing is free and is not a transaction. "
+        "for the stake allowance. Signing is not a transaction: it costs nothing and moves "
+        "no funds. "
         f"Nonce: {n} | Expires: {_iso(expires)} | Tag: {tag}"
     )
     if not _SHELL_SAFE.fullmatch(message) or not _MESSAGE.fullmatch(message):
@@ -188,8 +190,10 @@ def issue_challenge(
 
 def parse_signature(text: Any) -> bytes:
     """Whatever a user may paste, as 64 signature bytes: hex with or without ``0x``, with
-    white space inside (a wrapped terminal line), the JSON btcli prints with
-    ``--json-output``, or the 65-byte form whose leading ``0x01`` marks sr25519."""
+    white space inside (a wrapped terminal line), the whole JSON object btcli prints with
+    ``--json`` (``{"signed_message": ..., "signer_address": ...}``, indented over several
+    lines, or with the hex wrapped), or the 65-byte form whose leading ``0x01`` marks
+    sr25519."""
     bad = LinkError(400, "bad_signature", "That is not a signature (128 hex characters).")
     if not isinstance(text, str) or len(text) > 2000:
         raise bad
@@ -198,7 +202,10 @@ def parse_signature(text: Any) -> bytes:
         try:
             obj = json.loads(s)
         except ValueError:
-            raise bad from None
+            # The output of ``btcli ... --json`` copied from a terminal that wrapped the
+            # long hex line: the string holds line breaks, which JSON does not allow.
+            m = _JSON_SIG.search(s)
+            obj = {"signed_message": m.group(2)} if m else None
         s = (obj.get("signed_message") or obj.get("signature")) if isinstance(obj, dict) else None
         if not isinstance(s, str):
             raise bad
@@ -366,30 +373,29 @@ def utc_today(clock: Callable[[], float] = time.time) -> date:
 
 
 @dataclass
-class SnapshotResult:
-    day: date
-    ok: bool
-    reason: str = ""
-    block: int | None = None
-    written: int = 0  # rows this run inserted
-    already: int = 0  # rows already stored for the day (the day was snapshotted before)
-
-
-@dataclass
 class GrantJobResult:
     day: date
     ok: bool  # every grant was sent (or there was nothing to grant)
     reason: str = ""  # why nothing (or not everything) was granted
-    snapshot: SnapshotResult | None = None
-    users: int = 0  # users with at least one current link
-    qualifying: int = 0  # users at or above the minimum stake
-    total_stake_rao: int = 0
-    budget_day_micro: int = 0
-    valid_days: list[date] = field(default_factory=list)
-    skipped_days: list[date] = field(default_factory=list)  # snapshot outages
+    # Where the day record came from: "chain" (read now, at the finalized head), "record"
+    # (stored earlier: no chain read), "rebuilt" (control's store had lost it; read again
+    # at the block of the stored snapshot rows). None when there is none.
+    source: str | None = None
+    block: int | None = None
+    not_grantable: bool = False  # the day cannot be granted without a person (see reason)
+    snapshot_written: int = 0  # stake_snapshots rows this run inserted
+    snapshot_rows: int = 0  # the day's rows as stored
+    users: int = 0  # users granted from: the snapshot's links that still stand
+    qualifying: int = 0  # users with a lock at or above the minimum
+    h_pub_rao: int = 0
+    l_pub_rao: int = 0
+    pool_day_micro: int = 0
     granted: dict[str, int] = field(default_factory=dict)  # user -> micro, as stored
     failed: list[str] = field(default_factory=list)  # users whose grant call failed
     shared_coldkeys: list[str] = field(default_factory=list)  # linked to >1 user: ignored
+    dropped_links: int = 0  # snapshot links no longer standing (unlinked or moved): no grant
+    late_s: int | None = None  # how long after 00:00 UTC the day's snapshot block was read
+    subnet_owner_configured: bool | None = None  # SubnetOwner is in FUGAL_OWNER_COLDKEYS
 
     @property
     def granted_micro(self) -> int:
@@ -398,8 +404,7 @@ class GrantJobResult:
 
 def _links_by_user(links: list[tuple[str, str]]) -> tuple[dict[str, list[str]], list[str]]:
     """user -> coldkeys. A coldkey linked to more than one user counts for nobody (the
-    database makes that impossible; if it did not, stake would never be double counted).
-    It still counts in the denominator, which comes from the snapshot rows."""
+    database makes that impossible; if it did not, a lock would never be double counted)."""
     owners: dict[str, set[str]] = {}
     for uid, ck in links:
         owners.setdefault(ck, set()).add(uid)
@@ -412,58 +417,53 @@ def _links_by_user(links: list[tuple[str, str]]) -> tuple[dict[str, list[str]], 
     return by_user, shared
 
 
-async def snapshot_day(
+def read_day(
     *,
     day: date,
-    coldkeys: list[str],
     chain: ChainReader,
-    rest: SupabaseRest,
     config: StakeConfig,
-) -> SnapshotResult:
-    """Snapshot ``day`` ONCE: if any row is already stored for the day, nothing is read
-    or written, so the window's rows are frozen and a rerun computes the same grants
-    (a coldkey linked after the day's snapshot simply has no row that day). Otherwise
-    every coldkey is read at one finalized block and inserted in one statement; any chain
-    failure writes nothing. The value is total stake, or conviction-locked stake when
-    ``config.locked_only``, and the row says which."""
-    stored = await rpc.read_snapshots(rest, day, day)
-    res = SnapshotResult(day=day, ok=True, already=len(stored))
-    if stored:
-        return res
-    todo = list(dict.fromkeys(coldkeys))
-    if not todo:
-        res.reason = "no linked coldkeys; nothing to snapshot"
-        return res
-    kind = stake_kind(config.locked_only)
+    coldkeys: list[str],
+    n_epochs: int,
+    owners: Mapping[str, str],
+    block: int | None = None,
+    clock: Callable[[], float] = time.time,
+) -> DayRecord:
+    """Every chain read the day needs, at ONE block (the finalized head, or ``block``):
+    the pool inputs, the subnet's lock state (which holds every lock pointed at the owner
+    hotkey, so ``coldkeys``' locks come from it), and the stake of each excluded wallet.
+    Raises on any failure; nothing is written here. ``owners`` (coldkey -> user at the
+    snapshot) goes into the record as it is."""
+    from fugal_gateway.finalizer.artifact import MECHID
 
-    def read_all() -> tuple[int, list[rpc.Snapshot]]:
-        head = chain.finalized_head()
-        read = chain.locked_alpha_rao if config.locked_only else chain.stake_alpha_rao
-        rows = []
-        for ck in todo:
-            v = read(config.netuid, ck, head.block)
-            if isinstance(v, bool) or not isinstance(v, int) or v < 0:
-                raise ValueError("chain returned a non-integer stake")
-            rows.append(SnapRow(coldkey=ck, day=day, alpha_rao=v, block=head.block, kind=kind))
-        return head.block, rows
-
-    try:
-        block, rows = await asyncio.to_thread(read_all)
-    except Exception as e:  # noqa: BLE001 - any chain failure means "write nothing"
-        log.warning("stake snapshot: chain read failed: %s", type(e).__name__)
-        res.ok = False
-        res.reason = f"chain read failed ({type(e).__name__}); no snapshot written"
-        return res
-    res.block = block
-    try:
-        await rpc.insert_snapshots(rest, rows)
-        res.written = len(rows)
-    except LedgerError as e:
-        if e.status != 409:
-            raise
-        # A concurrent run inserted first. First write wins; the grant step re-reads.
-        res.reason = "another run wrote today's snapshot first; using it"
-    return res
+    head = chain.finalized_head().block
+    now = int(clock())
+    b = head if block is None else block
+    # When the block was read: now for the head; for an older block, estimated back from
+    # the head at 12 s a block.
+    taken_at = now - max(0, head - b) * SECONDS_PER_BLOCK
+    inputs = chain.pool_inputs(config.netuid, MECHID, b)
+    state = chain.subnet_lock_state(config.netuid, b)
+    excluded = excluded_set(config.owner_coldkeys, state.subnet_owner_coldkey)
+    stakes = {}
+    for ck in excluded:
+        v = chain.stake_alpha_rao(config.netuid, ck, b)
+        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+            raise ValueError("chain returned a non-integer stake")
+        stakes[ck] = v
+    return build_day_record(
+        day=day,
+        block=b,
+        netuid=config.netuid,
+        inputs=inputs,
+        state=state,
+        excluded_stakes=stakes,
+        owner_coldkeys=config.owner_coldkeys,
+        linked_coldkeys=coldkeys,
+        n_epochs=n_epochs,
+        min_stake_rao=config.min_stake_rao,
+        owners=owners,
+        taken_at=taken_at,
+    )
 
 
 async def run_grant_job(
@@ -472,71 +472,160 @@ async def run_grant_job(
     chain: ChainReader,
     rest: SupabaseRest,
     config: StakeConfig,
+    store: LockStore,
+    n_epochs: int,
     today: date | None = None,
+    clock: Callable[[], float] = time.time,
 ) -> GrantJobResult:
-    """Snapshot (only when ``day`` is today, UTC), compute and grant for ``day``.
+    """The day's snapshot and grants (rule 1, ``credits.grants``), safe to repeat.
 
-    The numbers come only from the stored snapshot rows of the window (see
-    ``grants``); the current links only decide WHO receives a grant. So a rerun for the
-    same day sends the same grants, and the database keeps the first grant per (user,
-    day) anyway. Supabase failures while reading links or snapshots propagate (nothing
-    has been granted at that point); a failed grant call for one user is recorded in
-    ``failed`` and the others still go out, so a rerun finishes the job.
-    """
-    g = GrantInputs(
-        budget_day_micro=config.budget_day_micro,
-        per_user_cap_micro=config.per_user_cap_micro,
-        min_stake_rao=config.min_stake_rao,
-    )
-    res = GrantJobResult(day=day, ok=True, budget_day_micro=g.budget_day_micro)
+    1. The day record. Stored (``store.day``): used as it is, NO chain read. Not stored
+       and the day has no ``stake_snapshots`` rows: on today only, every read is made at
+       one finalized block (``read_day``); any failure writes nothing and the next check
+       tries again with a fresh block. Not stored but rows exist (control's store was
+       lost): the record is read again AT the rows' block (an archive node can), and must
+       agree with the rows; otherwise the day is not grantable and says why.
+    2. The record is stored, THEN the ``stake_snapshots`` rows (kind ``locked``, the
+       owner-pointed lock of each coldkey linked at the snapshot) are inserted from it.
+    3. Grants are computed from the record and the stored rows alone, and sent; the
+       database keeps the first grant per user and day. WHO is granted is the snapshot's
+       coldkey -> user map (``DayRecord.owners``), each pair only while its link still
+       stands (``grants.granted_links``): a coldkey unlinked or moved to another account
+       after the snapshot earns nothing more that day, so a lock is never granted twice.
+       A coldkey linked after the day's snapshot has no row and earns from the next day.
+       A record rebuilt after the store was lost takes the links as they are at the
+       rebuild, for the snapshot's coldkeys; a link verified after the snapshot was taken
+       (``wallet_links.verified_at``) is never granted for the day, on any path.
+
+    Supabase failures while reading links or rows propagate (nothing granted yet); a
+    failed grant call for one user is recorded in ``failed`` and the rest still go out."""
+    res = GrantJobResult(day=day, ok=True)
     if not config.enabled:
-        res.ok, res.reason = False, "stake allowance disabled (budget or cap is 0)"
+        res.ok, res.reason = False, "FUGAL_OWNER_COLDKEYS is not set; nothing granted"
+        return res
+    links, verified_at = await rpc.list_wallet_links_verified(rest)
+    by_user, res.shared_coldkeys = _links_by_user(links)
+    linked = sorted({ck for cks in by_user.values() for ck in cks} | set(res.shared_coldkeys))
+    owners_now = {ck: uid for uid, cks in by_user.items() for ck in cks}
+    is_today = day == (today or utc_today(clock))
+
+    def refuse(reason: str, *, not_grantable: bool = False) -> GrantJobResult:
+        res.ok, res.reason, res.not_grantable = False, reason, not_grantable
         return res
 
-    by_user, res.shared_coldkeys = _links_by_user(await rpc.list_wallet_links(rest))
-    res.users = sum(1 for cks in by_user.values() if cks)
-    all_coldkeys = sorted({ck for cks in by_user.values() for ck in cks} | set(res.shared_coldkeys))
+    record = await asyncio.to_thread(store.day, day)
+    refused = await asyncio.to_thread(store.refused, day)
+    if refused:
+        return refuse(refused, not_grantable=True)
+    stored = await rpc.read_snapshots(rest, day, day)
+    if record is not None:
+        res.source = "record"
+    elif not is_today:
+        return refuse(f"no day record for {day.isoformat()}; only today's snapshot is taken")
+    elif stored:
+        res.source = "rebuilt"
+        blocks = sorted({r.block for r in stored})
+        if len(blocks) != 1:
+            return refuse("the day's snapshot rows name several blocks", not_grantable=True)
+        try:
+            record = await asyncio.to_thread(
+                read_day,
+                day=day,
+                chain=chain,
+                config=config,
+                coldkeys=[r.coldkey for r in stored],
+                n_epochs=n_epochs,
+                owners={
+                    r.coldkey: owners_now[r.coldkey] for r in stored if r.coldkey in owners_now
+                },
+                block=blocks[0],
+                clock=clock,
+            )
+        except Exception as e:  # noqa: BLE001 - reported; nothing is written
+            log.warning("lock grants: rebuilding the day record failed: %s", type(e).__name__)
+            return refuse(
+                f"control's day record is missing and the chain could not be read at the "
+                f"snapshot's block {blocks[0]} ({type(e).__name__}; an archive node is needed); "
+                "the day is not grantable",
+                not_grantable=True,
+            )
+        if any(r.kind != KIND_LOCKED or record.locks.get(r.coldkey) != r.alpha_rao for r in stored):
+            return refuse(
+                f"the day's snapshot rows disagree with the chain at block {blocks[0]}; the "
+                "day is not grantable",
+                not_grantable=True,
+            )
+        record = await asyncio.to_thread(store.put_day, record)
+    else:
+        res.source = "chain"
+        try:
+            record = await asyncio.to_thread(
+                read_day,
+                day=day,
+                chain=chain,
+                config=config,
+                coldkeys=linked,
+                n_epochs=n_epochs,
+                owners=owners_now,
+                clock=clock,
+            )
+        except Exception as e:  # noqa: BLE001 - any chain failure means "write nothing"
+            log.warning("lock grants: chain read failed: %s", type(e).__name__)
+            return refuse(f"chain read failed ({type(e).__name__}); nothing written")
+        record = await asyncio.to_thread(store.put_day, record)
+    res.block, res.h_pub_rao, res.l_pub_rao = record.block, record.h_pub_rao, record.l_pub_rao
+    res.pool_day_micro, res.late_s = record.pool_day_micro, record.late_s
+    res.subnet_owner_configured = record.subnet_owner_coldkey in config.owner_coldkeys
 
-    if day == (today or utc_today()):
-        res.snapshot = await snapshot_day(
-            day=day, coldkeys=all_coldkeys, chain=chain, rest=rest, config=config
+    if not stored and record.locks:
+        rows = [
+            SnapRow(coldkey=ck, day=day, alpha_rao=v, block=record.block, kind=KIND_LOCKED)
+            for ck, v in sorted(record.locks.items())
+        ]
+        try:
+            await rpc.insert_snapshots(rest, rows)
+            res.snapshot_written = len(rows)
+        except LedgerError as e:
+            if e.status != 409:
+                raise
+            log.warning("lock grants: another run wrote today's snapshot rows first")
+        stored = await rpc.read_snapshots(rest, day, day)
+    res.snapshot_rows = len(stored)
+    if any(r.kind != KIND_LOCKED or r.block != record.block for r in stored):
+        reason = (
+            "the day's snapshot rows are not the day record's (another kind or block); the "
+            "day is not grantable"
         )
-        if not res.snapshot.ok:
-            res.ok, res.reason = False, res.snapshot.reason + "; nothing granted"
-            return res
+        # Kept with the record, so its L is never served as the day's (``LockStore``).
+        await asyncio.to_thread(store.mark_refused, day, reason)
+        return refuse(reason, not_grantable=True)
 
-    days = window(day, WINDOW_DAYS)
-    rows = await rpc.read_snapshots(rest, days[0], days[-1])
-    ws = window_stakes(rows, day, kind=stake_kind(config.locked_only))
-    res.valid_days, res.skipped_days = list(ws.valid_days), list(ws.skipped_days)
-    if ws.reason:
-        res.ok, res.reason = False, ws.reason + "; nothing granted"
-        return res
-
-    stakes = user_stakes(by_user, ws.per_coldkey)
-    res.total_stake_rao = ws.total
-    res.qualifying = sum(1 for s in stakes.values() if s > 0 and s >= g.min_stake_rao)
-    grants = compute_grants(stakes, ws.total, g)
+    per_coldkey = {r.coldkey: r.alpha_rao for r in stored}
+    # A link verified after the day's snapshot is never granted for the day (the rebuilt
+    # record's owners are the links standing at the rebuild: ``granted_links``).
+    granted_by = granted_links(record, links, verified_at)
+    res.users = len(granted_by)
+    res.dropped_links = len(record.owners) - sum(len(c) for c in granted_by.values())
+    l_by_user = user_locks(granted_by, per_coldkey, record.excluded_coldkeys)
+    res.qualifying = sum(1 for v in l_by_user.values() if v > 0 and v >= record.min_stake_rao)
+    grants = compute_allowances(record, l_by_user)
     if not grants:
         res.reason = "no user qualifies" if res.qualifying == 0 else "every grant rounds to zero"
         return res
-
     for uid, micro in grants.items():
         basis = grant_basis(
-            ws=ws,
-            stake_rao=stakes[uid],
-            g=g,
+            record=record,
+            l_u=l_by_user[uid],
             grant_micro=micro,
-            coldkeys=by_user[uid],
-            rows=rows,
-            netuid=config.netuid,
+            coldkeys=granted_by[uid],
+            per_coldkey=per_coldkey,
         )
         try:
             res.granted[uid] = await rpc.grant_stake_allowance(
                 rest, user_id=uid, day=day, micro=micro, basis=basis
             )
         except LedgerError as e:
-            log.warning("stake grant failed for one user: %s", e)
+            log.warning("lock grant failed for one user: %s", e)
             res.failed.append(uid)
     if res.failed:
         res.ok = False

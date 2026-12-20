@@ -29,7 +29,8 @@ async def site(tmp_path):
     cfg = GatewayConfig(
         rate_limit_per_min=0, grace_s=0.3, cors_origins=(SITE,), unknown_model="auto"
     )
-    w = build_credit_world(tmp_path, HOTKEY_ENV, config=cfg)
+    # A hotkey is served by subnet miners only (tokenomics v8): one fake miner worker.
+    w = build_credit_world(tmp_path, HOTKEY_ENV, config=cfg, miners=1)
     yield w
     await w.aclose()
 
@@ -66,7 +67,7 @@ async def test_the_preflight_for_a_signed_request_with_a_supply_choice_passes(si
 
 async def test_a_page_can_read_the_cost_the_request_id_and_the_model_fallback(site):
     site.sb.set_wallet_credit(CUSTOMER.ss58, 5_000_000)
-    raw = json.dumps(W.chat(model="not-a-model-we-sell")).encode()
+    raw = json.dumps(W.chat(model=W.MODEL, max_tokens=100)).encode()
     headers = {**signed_headers(CHAT, raw), "origin": SITE, "x-fugal-supply": "all"}
     async with site.client() as c:
         r = await c.post(CHAT, content=raw, headers=headers)
@@ -75,7 +76,18 @@ async def test_a_page_can_read_the_cost_the_request_id_and_the_model_fallback(si
     assert r.headers["access-control-allow-origin"] == SITE
     exposed = names(r.headers["access-control-expose-headers"])
     for name in ("x-fugal-cost-usd", "x-request-id", "x-fugal-model-fallback"):
-        assert name in exposed and r.headers[name], name
+        assert name in exposed, name
+    for name in ("x-fugal-cost-usd", "x-request-id"):
+        assert r.headers[name], name
+    # The model fallback (a router pick, which a hotkey's miners-only rail does not reach):
+    # a signed-in page asking for a model the gateway does not sell.
+    raw = json.dumps(W.chat(model="not-a-model-we-sell")).encode()
+    headers = {"authorization": "Bearer " + W.TOKEN, "origin": SITE}
+    async with site.client() as c:
+        r = await c.post(CHAT, content=raw, headers={**headers, "content-type": "application/json"})
+    await site.settle()
+    assert r.status_code == 200, r.text
+    assert "x-fugal-model-fallback" in names(r.headers["access-control-expose-headers"])
     assert r.headers["x-fugal-model-fallback"] == "router"
 
 

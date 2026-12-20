@@ -27,6 +27,11 @@ Rules selection applies besides "cheapest eligible route" (shown on the board):
   the order for a key that allows every supplier: who serves first, who is failover);
 - the markup in force is the billing configuration's own (``PricingConfig.describe``),
   per class, the same the order key uses;
+- the buyer prices include the demand fee (tokenomics v8, rule 2) at the ``u`` serve holds
+  now (``demand_u_ppb``; 0 or the switch off: today's prices) and the card share
+  (``FUGAL_CARD_FEE_BPS``, 0 by default), as a card-paying buyer is charged, and so does the
+  order key (``DefaultSelector.with_demand``): routes are ordered by the buyer's price, fee
+  included, exactly as a paying request admitted now is ordered;
 - a miner worker offering several routes for one product keeps only its cheapest;
 - rate-limited (saturated) routes go last; a conversation's previous route goes first
   while it is eligible and not saturated (prompt-cache affinity);
@@ -45,7 +50,12 @@ from typing import Any
 
 from fugal_gateway import labels
 from fugal_gateway.attest.venice_e2ee import DEFAULT_MAX_AGE_S
-from fugal_gateway.billing.pricing import PricingConfig, PricingError, compute_charge
+from fugal_gateway.billing.pricing import (
+    PricingConfig,
+    PricingError,
+    compute_charge,
+    miner_row_above,
+)
 from fugal_gateway.catalog import Catalog
 from fugal_gateway.contracts.money import PriceRow, Usage, pico_to_usd_text, price
 from fugal_gateway.contracts.types import (
@@ -90,7 +100,9 @@ class RouteLine:
     supplier_out: str | None
     buyer_in: str | None  # what a paid buyer would be charged, USD per million tokens
     buyer_out: str | None
-    order_amount: str | None  # selection's key: 1M in + 1M out, buyer's expected charge
+    # Selection's key: 1M in + 1M out, the buyer's expected charge (with the demand fee at
+    # the board's ``u``, as selection orders a paying request: ``DefaultSelector.with_demand``).
+    order_amount: str | None
     eligible_all: str  # "yes", or why not (for a key that allows every supplier)
     saturated: bool
     note: str = ""
@@ -200,8 +212,32 @@ def _per_million(row: PriceRow | None) -> tuple[str | None, str | None]:
     return usd(price(row, MILLION_IN)), usd(price(row, MILLION_OUT))
 
 
+def _miner_rates(r: SupplierRoute, product: Product) -> SupplierRoute | None:
+    """A miner route as the price list reads it: its row at its SHORT-context rates, the
+    same reading ``_list_now`` gives the official row it is capped at. Other routes, and a
+    miner route without a row or on a product without an official row, are unchanged.
+
+    The billing code checks a miner's row against the official row at every request size
+    (``billing.pricing.miner_row_above``) and earns it at the rates for the request's size
+    (``price_for_size``). Against the short-context official row alone, a miner row that
+    carries the maker's long-context rates (every miner row on such a product:
+    ``registry.offers.miner_price`` discounts every rate) was refused as "priced above
+    retail" and its figures were None, so the model's price on ``/v1/prices`` was null
+    whenever a miner came first (2026-12-20). None (no figure, as before) when the row is
+    above the official row in force now at any size: ``compute_charge`` refuses such a row
+    on every request (``handlers/charge.py`` bills it capped and records the anomaly), so
+    the list shows no price for it, exactly as before."""
+    if r.cls is not SupplierClass.MINER or r.price is None or product.retail is None:
+        return r
+    import datetime as dt
+
+    if miner_row_above(r, product.retail.in_force(dt.datetime.now(dt.UTC))):
+        return None
+    return dataclasses.replace(r, price=r.price.for_input(0))
+
+
 def _buyer(
-    r: SupplierRoute, product: Product, pricing: PricingConfig
+    r: SupplierRoute, product: Product, pricing: PricingConfig, demand_u_ppb: int = 0
 ) -> tuple[int | None, int | None, str]:
     """What a paid buyer is charged per million tokens in and out, from the billing code.
     A route with no price row is estimated at the list price, as selection estimates it.
@@ -211,8 +247,13 @@ def _buyer(
     tokens is only the unit: priced as one request against the product's whole row, the
     input figure would cross a maker's long-context threshold and be capped at the
     long-context rate, above the list price shown beside it (2026-12-10: 16 models showed
-    an input price 5% over official while their bills were capped)."""
+    an input price 5% over official while their bills were capped). A miner route's own
+    row is read the same way (``_miner_rates``)."""
     retail = _list_now(product.retail)
+    read = _miner_rates(r, product)
+    if read is None:
+        return None, None, ""
+    r = read
     row = r.price if r.price is not None else retail
     note = "" if r.price is not None else "cost reported after each call; estimated at list"
     if row is None:
@@ -221,7 +262,16 @@ def _buyer(
     for usage in (MILLION_IN, MILLION_OUT):
         cost = Cost(pico=price(row, usage), source=CostSource.PRICED)
         try:
-            charge = compute_charge(r, usage, cost, retail, PayTier.PAID, pricing)
+            charge = compute_charge(
+                r,
+                usage,
+                cost,
+                retail,
+                PayTier.PAID,
+                pricing,
+                demand_u_ppb=demand_u_ppb,
+                card_funded=True,
+            )
             out.append(charge.bill_pico)
         except PricingError:
             out.append(None)
@@ -229,20 +279,36 @@ def _buyer(
 
 
 def _buyer_cached(
-    r: SupplierRoute, row: PriceRow | None, product: Product, pricing: PricingConfig
+    r: SupplierRoute,
+    row: PriceRow | None,
+    product: Product,
+    pricing: PricingConfig,
+    demand_u_ppb: int = 0,
 ) -> int | None:
     """What a paid buyer is charged for one million cached-read input tokens through ``r``
     priced at ``row`` (its shown row, else its own), by the billing code and under the same
     official cap as ``_buyer`` (the rates in force now, short context). None when the route
     has no own row (a reported cost: the cached rate is not known before the call) or the
-    billing code cannot price it."""
+    billing code cannot price it. A miner route's row is read at its short-context rates
+    (``_miner_rates``)."""
     if row is None:
         return None
     retail = _list_now(product.retail)
+    read = _miner_rates(dataclasses.replace(r, price=row), product)
+    if read is None or read.price is None:
+        return None
+    row = read.price
     cost = Cost(pico=price(row, MILLION_CACHED), source=CostSource.PRICED)
     try:
         return compute_charge(
-            dataclasses.replace(r, price=row), MILLION_CACHED, cost, retail, PayTier.PAID, pricing
+            read,
+            MILLION_CACHED,
+            cost,
+            retail,
+            PayTier.PAID,
+            pricing,
+            demand_u_ppb=demand_u_ppb,
+            card_funded=True,
         ).bill_pico
     except PricingError:
         return None
@@ -301,13 +367,19 @@ def _first_place(selector: Any, ordered: Sequence[SupplierRoute], inp: Selection
     if len(ordered) < 2 or ordered[0].cls is not SupplierClass.MINER:
         return []
     head = ordered[0]
-    key = (selector.saturated(head.route_id), selector.order_amount(head, inp))
-    same = [
-        r.route_id
-        for r in ordered
-        if r.cls is SupplierClass.MINER
-        and (selector.saturated(r.route_id), selector.order_amount(r, inp)) == key
-    ]
+
+    def key(r: SupplierRoute) -> tuple[Any, ...]:
+        # The selector's own tie: the amount, then the fee-free amount (rule 2), which
+        # breaks ties between routes whose fee made their amounts equal.
+        base = getattr(selector, "base_amount", None)
+        return (
+            selector.saturated(r.route_id),
+            selector.order_amount(r, inp),
+            base(r, inp) if callable(base) else None,
+        )
+
+    first = key(head)
+    same = [r.route_id for r in ordered if r.cls is SupplierClass.MINER and key(r) == first]
     return same if len(same) > 1 else []
 
 
@@ -356,14 +428,21 @@ def build_board(
     checked_at: Callable[[str], int | None] | None = None,
     shown_for: Callable[[str], tuple[PriceRow, int | None] | None] | None = None,
     typical_for: Callable[[str, str], Any] | None = None,
+    demand_u_ppb: int = 0,
 ) -> list[ProductBoard]:
     """One ``ProductBoard`` per catalog product, the router product first. ``checked_at``:
     the price book's ``checked_at`` (when the refresh last confirmed a route's price).
     ``shown_for``: a route's SHOWN row (its max: SayGM's highest current offer) and its
     confirmation time, where the feed's max is not the ordering row. ``typical_for``:
     ``(product id, supplier id)`` -> the measured ``typical.Typical`` or None
-    (``TypicalPrices.get``). The order and every eligibility stay selection's."""
+    (``TypicalPrices.get``). ``demand_u_ppb``: the demand fee's ``u`` now (0: no fee), in
+    every buyer price shown. The order and every eligibility stay selection's."""
     boards: list[ProductBoard] = []
+    u = int(demand_u_ppb or 0)
+    with_demand = getattr(selector, "with_demand", None)
+    if callable(with_demand):
+        # The order a paying (card) buyer's request is given now: the fee at the same u.
+        selector = with_demand(u, True)
     products = sorted(
         catalog.products.values(), key=lambda p: (p.kind is not ProductKind.AUTO, p.id)
     )
@@ -389,13 +468,13 @@ def build_board(
             continue
         every = SelectionInput(product=product, pick=None, tier=TrustTier.ALL)
         for r in selector.candidates(product.id):
-            bi, bo, note = _buyer(r, product, pricing)
+            bi, bo, note = _buyer(r, product, pricing, u)
             shown = shown_for(r.route_id) if shown_for else None
             si_shown = so_shown = None
             checked = checked_at(r.route_id) if checked_at else None
             if shown is not None:
                 si_shown, so_shown, _ = _buyer(
-                    dataclasses.replace(r, price=shown[0]), product, pricing
+                    dataclasses.replace(r, price=shown[0]), product, pricing, u
                 )
                 checked = shown[1]
             si, so = _per_million(r.price)
@@ -408,16 +487,16 @@ def build_board(
                 max_in, max_out = si_shown, so_shown
             elif r.cost_source is CostSource.REPORTED:
                 max_row = _list_now(product.retail)
-                max_in, max_out, _ = _buyer(dataclasses.replace(r, price=None), product, pricing)
+                max_in, max_out, _ = _buyer(dataclasses.replace(r, price=None), product, pricing, u)
             else:
                 max_row, max_in, max_out = r.price, bi, bo
-            cached_max = _buyer_cached(r, max_row, product, pricing)
+            cached_max = _buyer_cached(r, max_row, product, pricing, u)
             ti, to, tc, basis, sample = _typical(
                 r,
                 product,
                 typical_for(product.id, r.supplier_id) if typical_for else None,
                 (bi, bo),
-                _buyer_cached(r, r.price, product, pricing),
+                _buyer_cached(r, r.price, product, pricing, u),
                 (max_in, max_out, cached_max),
             )
             reason = selector.refusal(r, every)

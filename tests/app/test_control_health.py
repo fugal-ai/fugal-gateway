@@ -13,7 +13,7 @@ import pytest
 from fugal_gateway import cli, control
 from fugal_gateway.config import ConfigError, GatewayConfig
 from fugal_gateway.handlers import credits as credit_wiring
-from fugal_gateway.handlers.credits import JOB_GAMMA, JOB_GRANTS
+from fugal_gateway.handlers.credits import JOB_GAMMA
 from tests.fakes.chain import FakeChain
 from tests.fakes.supabase import ANON_KEY, BASE_URL, SERVICE_KEY, FakeSupabase
 from tests.integration.world import build_loop
@@ -36,11 +36,12 @@ def env(tmp_path):
     }
 
 
+# The gamma reader: the credit job that runs without miner supply. (The lock grant job
+# needs miner supply on; its /health block is tested in
+# tests/integration/test_credits_miners.py.)
 CREDIT_JOBS = {
     "FUGAL_SERVICE_HOTKEY": SERVICE.ss58,
     "FUGAL_GATEWAY_GAMMA_READER": "1",
-    "FUGAL_GATEWAY_STAKE_GRANTS": "1",
-    "FUGAL_STAKE_BUDGET_DAY_USD": "10",
     "FUGAL_GATEWAY_CHAIN_NETWORK": NETWORK,
 }
 
@@ -114,14 +115,13 @@ async def test_with_miner_supply_off_the_credit_jobs_report_in_health(env, conne
     e = {**env, **CREDIT_JOBS}
     ctx = cli.build_control(GatewayConfig.from_env(e), e, http=sb.client())
     try:
-        assert [j.name for j in ctx.jobs.jobs] == ["reconcile", JOB_GAMMA, JOB_GRANTS]
+        assert [j.name for j in ctx.jobs.jobs] == ["reconcile", JOB_GAMMA]
         assert ctx.miners is None and ctx.chain is None and connects.calls == []
         before = (await call(ctx.app, "GET", "/health")).json()
         assert set(before) == {"status", "jobs", "journal", "credits"}
         assert before["credits"] == {
             "chain": {"shared": False, "network": NETWORK, "connected": False},
             "gamma_reader": None,
-            "stake_grants": {"done_day": None, "last": None},
         }
         assert before["jobs"][JOB_GAMMA]["last_run_at"] is None
 
@@ -134,12 +134,11 @@ async def test_with_miner_supply_off_the_credit_jobs_report_in_health(env, conne
         assert failed["jobs"][JOB_GAMMA]["last_run_at"] is not None
         assert failed["credits"]["gamma_reader"]["skipped"] == "chain unavailable"
 
-        assert await ctx.jobs.run_once(JOB_GAMMA) and await ctx.jobs.run_once(JOB_GRANTS)
+        assert await ctx.jobs.run_once(JOB_GAMMA)
         after = (await call(ctx.app, "GET", "/health")).json()
         assert after["status"] == "ok"
-        for name in (JOB_GAMMA, JOB_GRANTS):
-            assert after["jobs"][name]["last_error"] is None
-            assert after["jobs"][name]["last_run_age_s"] is not None
+        assert after["jobs"][JOB_GAMMA]["last_error"] is None
+        assert after["jobs"][JOB_GAMMA]["last_run_age_s"] is not None
         assert after["credits"]["chain"]["connected"] is True
         gamma = after["credits"]["gamma_reader"]
         assert (gamma["customers_read"], gamma["credited"], gamma["credited_micro"]) == (
@@ -148,13 +147,10 @@ async def test_with_miner_supply_off_the_credit_jobs_report_in_health(env, conne
             3_000_000,
         )
         assert gamma["block"] == connects.chain.finalized_head().block
-        grants = after["credits"]["stake_grants"]
-        assert grants["done_day"] == sb.today.isoformat() and grants["last"]["granted"] == 0
         assert sb.wallet_balance(CUSTOMER.ss58) == 3_000_000
-        # Both jobs read through ONE reader, built by the one function, with no epoch
-        # length (this process has no epoch clock).
+        # The reader is built by the one function, with no epoch length (this process has
+        # no epoch clock).
         assert connects.calls == [(NETWORK, None)]
-        assert ctx.credits.gamma.reader.chain is ctx.credits.grants.chain
         # Every field of the block is explained in the operations guide.
         guide = (pathlib.Path(__file__).parents[2] / "docs" / "CREDITS_OPERATIONS.md").read_text()
 

@@ -15,7 +15,6 @@ from fugal_gateway.selection.parity import public_key_bytes
 from tests.app import world as W
 from tests.app.test_cli import Upstreams
 from tests.app.test_credits_support import (
-    BILL_MICRO,
     CUSTOMER,
     GAMMA,
     HOTKEY_ENV,
@@ -90,25 +89,35 @@ async def test_with_every_credit_feature_on_the_gateway_takes_hotkeys_and_stake(
         assert b.gw.credits is not None and b.gw.credits.refresher is not None
         # A customer who spent 1 gamma at the service hotkey, never seen before: the
         # first signed request reads the chain (no-credit path), is credited, is served.
+        # This gateway has no miner supply, and since tokenomics v8 a hotkey request is
+        # served by miners only: a router request is refused before the router runs (400,
+        # retrying does not help) once the account is credited; nothing called or charged.
         chain.set_gamma_spent(NETUID, SERVICE.ss58, CUSTOMER.ss58, GAMMA)
         raw = json.dumps(W.chat()).encode()
         r = await b.request(
             "POST", "/v1/chat/completions", raw, signed_headers("/v1/chat/completions", raw)
         )
-        assert r.status_code == 200, r.text
-        assert len(wallet_settlements(b.sb)) == 1
-        assert b.sb.wallet_balance(CUSTOMER.ss58) == 1_000_000 - BILL_MICRO
+        assert r.status_code == 400, r.text
+        assert r.headers["x-fugal-error-code"] == "router_not_for_hotkey"
+        assert wallet_settlements(b.sb) == {}
+        assert b.sb.wallet_balance(CUSTOMER.ss58) == 1_000_000
 
-        # A signed-in user past the free tier, with an allowance: stake tier.
+        # A signed-in user past the free tier, with an allowance: the stake tier pays
+        # miners only, never a router pick (402 without credit) and, with no miner here,
+        # no named model either; the allowance is untouched.
         b.sb.set_usage(W.USER, 20, 0)
         b.sb.set_allowance(W.USER, 1_000_000)
         auth = {"authorization": "Bearer " + W.TOKEN, "content-type": "application/json"}
         r = await b.request("POST", "/v1/chat/completions", raw, auth)
-        assert r.status_code == 200
-        (s,) = b.sb.settlements.values()
-        assert (s.tier, s.stake_micro, s.bill_micro) == ("stake", BILL_MICRO, 0)
+        assert r.status_code == 402
+        assert r.headers["x-fugal-error-code"] == "allowance_not_for_router"
+        named = json.dumps(W.chat(model=W.MODEL)).encode()
+        r = await b.request("POST", "/v1/chat/completions", named, auth)
+        assert r.status_code == 402
+        assert r.headers["x-fugal-error-code"] == "allowance_needs_miner"
+        assert b.sb.settlements == {} and b.ups.calls == 0
         me = (await b.request("GET", "/v1/me", headers=auth)).json()
-        assert me["stake_allowance"]["spent_usd"] == BILL_MICRO / 1e6
+        assert me["stake_allowance"]["remaining_usd"] == 1.0
 
         doc = (await b.request("GET", "/services.json")).json()
         assert validate_service_doc(doc) == []

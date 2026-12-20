@@ -105,7 +105,9 @@ from fugal_gateway.contracts.types import (
     SupplierRoute,
     tier_needed,
 )
+from fugal_gateway.credits.demand import demand_file_from_env
 from fugal_gateway.handlers import credits as credit_wiring  # registers the credit jobs
+from fugal_gateway.handlers import tokenomics as tokenomics_handlers
 from fugal_gateway.handlers.jobs import JobRunner, PeriodicJob, job_factories
 from fugal_gateway.measured import MeasuredPrices, Thresholds
 from fugal_gateway.pricefeed import PriceBook
@@ -162,6 +164,12 @@ INHERITED_ENV: Mapping[str, str] = {
     "(miner, maker, cloud, host, attested_host, reseller, marketplace; 0 allowed; "
     "a negative value is refused)",
     "FUGAL_PRICING_POLICY": "serve: <class>=<policy>,... overrides",
+    "FUGAL_FEE_CEILING_BPS": "serve: the demand fee's ceiling, basis points of the gap "
+    "between a route's cost and the official price that buyers pay at full demand (default "
+    "5000: rule 2's one half; 0 to 9999). Charged only with FUGAL_GATEWAY_DEMAND_FEE=1",
+    "FUGAL_CARD_FEE_BPS": "serve: the card share added to a card-funded request's cost, "
+    "basis points: cost becomes ceil(cost / (1 - c)), never above the official price "
+    "(default 0: no change; 0 to 9999). Hotkey wallets and the stake tier never pay it",
     "FUGAL_API_KEY": "serve: OpenRouter key (first choice); read by the adapter per call",
     "OPENROUTER_API_KEY": "serve: OpenRouter key (when FUGAL_API_KEY is unset)",
     "FUGAL_CORS_ORIGINS": "serve: browser origins allowed, comma separated (default none)",
@@ -1360,6 +1368,8 @@ def build_gateway(
         uptime=uptime,
         zdr_watch=zdr_watch,
         subsidy=subsidy,
+        tokenomics=tokenomics_handlers.feed_file_from_env(env),
+        demand=demand_file_from_env(env),
     )
     # Delivered answers whose settlement billing has not confirmed count against their
     # accounts until it does, across restarts (Gateway.sync_unsettled, 2026-12-07).
@@ -2365,11 +2375,13 @@ def cmd_routes(args: argparse.Namespace, env: MutableMapping[str, str], out: Any
         router_vetted_supply=config.router_vetted_supply,
         subsidy=SubsidyBudget(config.subsidy_daily_pico),
     )
+    demand = demand_file_from_env(env)  # the u serve would use now (rule 2); off: none
     boards = price_board.build_board(
         catalog,
         selector,
         pricing,
         unavailable=unavailable_offers(miners) if miners.enabled else None,
+        demand_u_ppb=0 if demand is None else demand.u_ppb(),
     )
     if args.json:
         doc = {

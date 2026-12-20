@@ -6,6 +6,19 @@ A miner's price for a product is the catalog's retail row less the miner's disco
 (``PriceRow.discounted``; each rate rounds down, because it is what we pay). There is no
 other way to state a price, so a miner can never be paid more than the list price.
 
+Cache writes (2026-12-20, owner decision, tokenomics v8 follow-up; ``miner_price``): for a
+product whose prompt caching is not ``automatic`` (the catalog's ``prompt_caching`` is
+``explicit`` or not recorded), the row carries NO cache-write rate, in its base rates, its
+long-context part or any time window, so a cache write is priced at the miner's
+discounted INPUT rate (``PriceRow.write_rate`` / ``write_1h_rate`` fall back to it). Why:
+a relay strips every cache marker (``suppliers/miner_relay.py``), so on such a product a
+write the relay reports is one nobody asked for, and Fugal bills those as plain input on
+its own routes (``billing.pricing.official_price``). It is also what lets a miner pass
+the cheapest-route guard (``billing/rate_guard.py``), whose Fugal floor for a write is
+capped at the official input rate. A product with automatic caching keeps the discounted
+write rates. Nothing a miner posts changes: a stored offer is priced this way at its next
+evaluation.
+
 Changing a price
 ----------------
 - An equal or larger discount (the same price or a lower one) applies at once, and cancels
@@ -38,13 +51,14 @@ preset), so a provider without one serves nothing.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
 from fugal_gateway.catalog.products import Catalog, UnknownProduct
-from fugal_gateway.contracts.money import MoneyError, PriceRow
+from fugal_gateway.contracts.money import LongContext, MoneyError, PriceRow
 from fugal_gateway.contracts.types import AUTO_ALIASES, ProductKind
 
 from .store import OfferRow
@@ -286,6 +300,37 @@ def upstream_model_for(
     return None
 
 
+AUTOMATIC_CACHING = "automatic"
+
+
+def without_writes(row: PriceRow) -> PriceRow:
+    """``row`` with no cache-write rate anywhere a request can be priced from: its base
+    rates, its long-context part and every time window (a write then bills at the input
+    rate in force). Its identity (``row_id``, ``sha256``: the retail row's) is kept."""
+
+    def strip(r: PriceRow) -> PriceRow:
+        return dataclasses.replace(r, cache_write_pico=None, cache_write_1h_pico=None)
+
+    lc = row.long_context
+    return dataclasses.replace(
+        strip(row),
+        long_context=None
+        if lc is None
+        else LongContext(above_input_tokens=lc.above_input_tokens, rates=strip(lc.rates)),
+        windows=tuple(dataclasses.replace(w, rates=strip(w.rates)) for w in row.windows),
+    )
+
+
+def miner_price(product: Any, discount_bp: int) -> PriceRow:
+    """A miner's row for ``product`` at ``discount_bp`` (module docstring, "Price"): the
+    retail row less the discount; without cache-write rates unless the product's prompt
+    caching is automatic."""
+    row = product.retail.discounted(discount_bp)
+    if getattr(product, "prompt_caching", None) == AUTOMATIC_CACHING:
+        return row
+    return without_writes(row)
+
+
 def route_id_for(worker_id: str, provider: str, product_id: str) -> str:
     return f"miner:{worker_id}:{provider}:{product_id}"
 
@@ -320,7 +365,7 @@ def evaluate(
         # Served only end-to-end encrypted to an attested TEE by the gateway itself
         # (2026-12-15, docs/VENICE_E2EE.md): a relay would see the prompt in clear.
         return OfferStatus(offer, OfferReason.NOT_OFFERABLE)
-    price = product.retail.discounted(offer.discount_bp)
+    price = miner_price(product, offer.discount_bp)
 
     mine = [w for w in workers if w.hotkey == offer.hotkey]
     with_slot = [w for w in mine if w.providers.get(offer.provider, _NO_PROVIDER).slots]

@@ -11,6 +11,7 @@ Endpoints (both spellings where the contract lists two; a trailing slash is igno
 
     GET  /health                                   GET  /v1/models, /v1/prices
     GET  /v1/me, /v1/key                           GET  /v1/auth/me
+    GET  /v1/tokenomics/live                       (public counts; 404 unless switched on)
     POST /v1/route, /route                         (free, no credential, rate limited)
     POST /v1/chat/completions, /chat/completions
     POST /v1/messages, /messages
@@ -78,6 +79,7 @@ from fugal_gateway.contracts.types import (
 )
 from fugal_gateway.handlers import answer as answer_handlers
 from fugal_gateway.handlers import info
+from fugal_gateway.handlers import tokenomics as tokenomics_handlers
 from fugal_gateway.handlers import wallet as wallet_handlers
 from fugal_gateway.handlers.admission import Admission, admission_gate
 from fugal_gateway.handlers.jobs import JobRunner
@@ -146,6 +148,9 @@ class BillingByKind:
     # The settler may pass ``info`` (``billing.supabase.SettleInfo``): it is forwarded to
     # a billing that takes it (``takes_settle_info``) and dropped for any other.
     takes_settle_info = True
+    # The settler may pass ``stake`` (``billing.allowance.StakeSettle``) on the stake tier:
+    # forwarded to a billing that takes it (``takes_stake_settle``), dropped otherwise.
+    takes_stake_settle = True
 
     async def settle_detail(
         self,
@@ -156,6 +161,7 @@ class BillingByKind:
         bill_micro: int,
         pay_tier: PayTier,
         info: Any = None,
+        stake: Any = None,
     ) -> SettleOutcome:
         """``settle`` plus the stake part of the bill (``billing.allowance.SettleOutcome``),
         from the principal's billing when it reports one; 0 otherwise."""
@@ -169,6 +175,8 @@ class BillingByKind:
         )
         if info is not None and getattr(billing, "takes_settle_info", False) is True:
             kw["info"] = info
+        if stake is not None and getattr(billing, "takes_stake_settle", False) is True:
+            kw["stake"] = stake
         detail = getattr(billing, "settle_detail", None)
         if detail is not None:
             return await detail(**kw)
@@ -308,6 +316,13 @@ class Gateway:
     # Built from the configuration and the journal when not given; the selector must be
     # given the same object (``cli.make_selector``), or it offers no subsidized route.
     subsidy: Any = None
+    # The public tokenomics feed file (handlers/tokenomics.py ``FeedFile``) when
+    # FUGAL_GATEWAY_TOKENOMICS_FEED is on; None: GET /v1/tokenomics/live answers 404.
+    tokenomics: Any = None
+    # The demand fee's ``u`` (tokenomics v8, rule 2; credits/demand.py ``DemandFile``) when
+    # FUGAL_GATEWAY_DEMAND_FEE is on; None: the switch is off and every price is the
+    # fee-free one (``demand_u_ppb`` answers None, the journal records NULL).
+    demand: Any = None
 
     def __post_init__(self) -> None:
         cfg = self.config
@@ -392,6 +407,7 @@ class Gateway:
         self._unsettled_taken_over = False
         self._pick_takes_temperature = _accepts(self.picker.pick, "temperature")
         self._open_takes_deadline = _accepts(self.journal.open, "deadline_s")
+        self._open_takes_demand = _accepts(self.journal.open, "demand_u_ppb")
 
     # ---- thin adapters over the packages
 
@@ -517,12 +533,30 @@ class Gateway:
             log.error("parity lookup failed (%s)", type(e).__name__)
             return None
 
-    def journal_open(self, row: JournalOpen) -> None:
-        """``Journal.open`` with this gateway's OPEN deadline. Blocking (one fsync)."""
+    def journal_open(self, row: JournalOpen, *, demand_u_ppb: int | None = None) -> None:
+        """``Journal.open`` with this gateway's OPEN deadline. Blocking (one fsync).
+        ``demand_u_ppb``: the demand fee's ``u`` the request was admitted with, recorded on
+        the row (``SqliteJournal.open``); None (the fee switch off) records nothing."""
+        extra: dict[str, Any] = {}
         if self._open_takes_deadline:
-            self.journal.open(row, deadline_s=self.config.open_deadline_s)
-        else:
-            self.journal.open(row)
+            extra["deadline_s"] = self.config.open_deadline_s
+        if demand_u_ppb is not None and self._open_takes_demand:
+            extra["demand_u_ppb"] = demand_u_ppb
+        self.journal.open(row, **extra)
+
+    def demand_u_ppb(self) -> int | None:
+        """The demand fee's ``u`` right now, in parts per billion, to freeze on a request
+        being admitted (``handlers.answer``) or to show (``/v1/prices``): None while the fee
+        switch is off; 0 when it is on but no usable value is held (no file, unreadable, or
+        older than its limit: ``DemandFile``, reported in /health). Never raises."""
+        source = self.demand
+        if source is None:
+            return None
+        try:
+            return int(source.u_ppb())
+        except Exception as e:  # noqa: BLE001 - no fee rather than no answer
+            log.error("demand fee: u could not be read (%s); 0 is used", type(e).__name__)
+            return 0
 
     @staticmethod
     def new_id() -> str:
@@ -745,6 +779,7 @@ GET_ROUTES: Mapping[str, Handler] = {
     "/v1/me": info.me,
     "/v1/key": info.key,
     "/v1/auth/me": info.auth_me,
+    "/v1/tokenomics/live": tokenomics_handlers.live,
 }
 POST_ROUTES: Mapping[str, Handler] = {
     "/v1/route": info.route,

@@ -300,6 +300,9 @@ async def health(gw: Any, request: Request, *, operator: bool | None = None) -> 
     miners = getattr(gw, "miners", None)
     if operator and miners is not None:  # the key exists only while miner supply is on
         extra["miners"] = miners_health(gw, miners)
+    demand = getattr(gw, "demand", None)
+    if operator and demand is not None:  # only while the demand fee is on (rule 2)
+        extra["demand_fee"] = demand_fee_health(gw)
     if operator:
         # Asked from the box itself (loopback, no proxy in between): what an operator and
         # the external check need. Never shown through the public proxy, because it
@@ -349,6 +352,7 @@ async def health(gw: Any, request: Request, *, operator: bool | None = None) -> 
                     *pricing_problems(gw),
                     *_input_ratios(gw, "problems"),
                     *score_problems(gw),
+                    *demand_fee_problems(gw),
                     *([] if sealed is None else sealed.problems()),
                 ],
             ),
@@ -394,6 +398,36 @@ async def health(gw: Any, request: Request, *, operator: bool | None = None) -> 
             **extra,
         },
     )
+
+
+def demand_fee_health(gw: Any) -> dict[str, Any] | None:
+    """The demand fee's ``u`` in use and where it comes from (``credits.demand.DemandFile``
+    ``status``), with the fee's ceiling and the card share; None with the switch off."""
+    demand = getattr(gw, "demand", None)
+    if demand is None:
+        return None
+    try:
+        out = dict(demand.status())
+    except Exception as e:  # noqa: BLE001 - /health never fails on it
+        out = {"u_ppb": 0, "source": f"error ({type(e).__name__})"}
+    pricing = getattr(gw, "pricing", None)
+    out["fee_ceiling_bps"] = getattr(pricing, "fee_ceiling_bps", None)
+    out["card_fee_bps"] = getattr(pricing, "card_fee_bps", None)
+    return out
+
+
+def demand_fee_problems(gw: Any) -> list[str]:
+    """With the demand fee on and no usable u (no file from control, a stale or broken
+    one): the sentence that requests are admitted with u = 0 (no fee)."""
+    view = demand_fee_health(gw)
+    if view is None or view.get("source") == "file":
+        return []
+    return [
+        f"The demand fee is on but serve holds no usable u ({view.get('source')}): requests "
+        "are admitted with u = 0, so no fee is charged. Control writes demand_u.json into "
+        "FUGAL_GATEWAY_MINERS_DIR after each finalizer tick (its /health demand_fee says why "
+        "not)."
+    ]
 
 
 def zdr_problems(gw: Any) -> list[str]:
@@ -1074,6 +1108,61 @@ def _paused_until(gw: Any) -> Any:
     return until
 
 
+class _BuyersView:
+    """A selector as a buyer sees it: miner routes whose relay's buyers' switch is closed
+    are left out of ``candidates`` and ``select`` (``handlers.answer.drop_closed_miners``);
+    everything else is the selector's own."""
+
+    def __init__(self, gw: Any, selector: Any) -> None:
+        self._gw, self._selector = gw, selector
+
+    def candidates(self, product_id: str) -> Any:
+        from fugal_gateway.handlers.answer import PAYER_BUYERS, drop_closed_miners
+
+        return drop_closed_miners(self._gw, self._selector.candidates(product_id), PAYER_BUYERS)
+
+    def select(self, inp: Any) -> Any:
+        from fugal_gateway.handlers.answer import PAYER_BUYERS, drop_closed_miners
+
+        return drop_closed_miners(self._gw, self._selector.select(inp), PAYER_BUYERS)
+
+    def with_demand(self, demand_u_ppb: int, card_funded: bool) -> Any:
+        """The buyers' view of the fee-aware selector (rule 2), still a buyers' view."""
+        inner = getattr(self._selector, "with_demand", None)
+        if not callable(inner):
+            return self
+        return _BuyersView(self._gw, inner(demand_u_ppb, card_funded))
+
+    def with_health(self, health: Any) -> Any:
+        return _BuyersView(self._gw, self._selector.with_health(health))
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._selector, name)
+
+
+def buyers_view(gw: Any, selector: Any) -> Any:
+    """``selector`` itself while every miner relay's buyers' switch is open (the default,
+    and always with no stake feature on), else ``_BuyersView``."""
+    from fugal_gateway.contracts.types import SupplierClass
+    from fugal_gateway.handlers.answer import PAYER_BUYERS, miner_switch_open
+
+    for supplier in (getattr(gw, "suppliers", {}) or {}).values():
+        if getattr(supplier, "cls", None) is SupplierClass.MINER and not miner_switch_open(
+            supplier, PAYER_BUYERS
+        ):
+            return _BuyersView(gw, selector)
+    return selector
+
+
+def _demand_u_now(gw: Any) -> int:
+    """The demand fee's ``u`` serve holds now (``Gateway.demand_u_ppb``), 0 when the
+    switch is off or the gateway has no such source."""
+    read = getattr(gw, "demand_u_ppb", None)
+    if not callable(read):
+        return 0
+    return int(read() or 0)
+
+
 async def prices(gw: Any, request: Request) -> Response:
     """``GET /v1/prices``: the public price feed for the website (docs/WEB_CONTRACT.md).
     Unauthenticated, rate limited per address like ``/v1/route``, cached for 60 s. Built
@@ -1096,7 +1185,13 @@ async def prices(gw: Any, request: Request) -> Response:
             typical_for = _typical_for(gw)
             watch = getattr(gw, "watch", None)
             # gw.selector already skips the suppliers the watch has out for their balance.
-            selector = gw.selector
+            # What a BUYER can get (tokenomics v8): miner routes only while the buyers'
+            # pool switch is open (a relay keeps offering them while the lockers' is).
+            selector = buyers_view(gw, gw.selector)
+            # Rule 2 (tokenomics v8): the buyer prices shown include the demand fee at the
+            # u serve holds now (what a request admitted now is billed); 0 with the switch
+            # off.
+            demand_u = _demand_u_now(gw)
             boards = price_board.build_board(
                 gw.catalog,
                 selector,
@@ -1105,6 +1200,7 @@ async def prices(gw: Any, request: Request) -> Response:
                 checked_at=checked_at,
                 shown_for=shown_for,
                 typical_for=typical_for,
+                demand_u_ppb=demand_u,
             )
             paused_until = _paused_until(gw)
             live = price_board.price_feed(boards, gw.catalog, paused_until=paused_until)
@@ -1123,11 +1219,14 @@ async def prices(gw: Any, request: Request) -> Response:
                 healthy = price_board.price_feed(
                     price_board.build_board(
                         gw.catalog,
-                        with_health(closed),
+                        # The buyers' view here too (review of PR 88): the outage grace
+                        # must not bring back a miner the buyers' switch took out.
+                        buyers_view(gw, with_health(closed)),
                         gw.pricing,
                         checked_at=checked_at,
                         shown_for=shown_for,
                         typical_for=typical_for,
+                        demand_u_ppb=demand_u,
                     ),
                     gw.catalog,
                     paused_until=paused_until,

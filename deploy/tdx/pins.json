@@ -15,7 +15,7 @@
   "fugal_subnet": {
     "repo": "https://github.com/fugal-ai/fugal-subnet.git",
     "tag": "validator-v0.16.0",
-    "commit": "9743fd3f75f29864f8ae0b3faee63a46b8b4e82a",
+    "commit": "64e59b763098b980e7bd8223ed0aca697ca06307",
     "files": "deploy/tdx/subnet-files.txt"
   },
   "backbones": [

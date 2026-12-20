@@ -15,8 +15,8 @@ Agreed surface:
   drawn from the allowance and ``p_bill_micro`` the part drawn from paid credit
 - tables ``wallet_links(user_id, coldkey, ...)`` and
   ``stake_snapshots(coldkey, day, alpha_rao, block, stake_kind)``. ``stake_kind``
-  ('total' | 'locked') is the column this lane needs ADDED to the database lane's table:
-  it records which kind of stake ``alpha_rao`` holds, so a window never mixes them.
+  ('total' | 'locked') records which kind of stake ``alpha_rao`` holds; the v8 rule
+  writes ``locked`` rows holding each coldkey's lock pointed at the owner hotkey.
 
 All money is integer microdollars; stake is integer rao. Errors are the billing
 package's ``LedgerError`` (status set for an HTTP refusal), never a body or a key.
@@ -24,15 +24,18 @@ package's ``LedgerError`` (status set for an HTTP refusal), never a body or a ke
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from fugal_gateway.billing.supabase import LedgerError, SupabaseRest
 from fugal_gateway.contracts.types import SETTLE_REF_PREFIX
 
-from .grants import KIND_LOCKED, KIND_TOTAL, SnapRow
+from .grants import KIND_LOCKED, KIND_TOTAL, SnapRow, is_ss58
+
+log = logging.getLogger(__name__)
 
 RPC_LINK_WALLET = "/rpc/link_wallet"
 RPC_GRANT = "/rpc/grant_stake_allowance"
@@ -91,16 +94,52 @@ async def link_wallet(
 
 
 async def list_wallet_links(rest: SupabaseRest) -> list[tuple[str, str]]:
-    """Every (user_id, coldkey) link, paged in a stable order."""
-    out: list[tuple[str, str]] = []
+    """Every (user_id, coldkey) link, paged in a stable order. A coldkey that is not a
+    valid SS58 address is left out and counted in the log (never its value), so one bad
+    row cannot stop the day's snapshot."""
+    return [(uid, ck) for uid, ck, _ in await _wallet_link_rows(rest, verified=False)]
+
+
+async def list_wallet_links_verified(
+    rest: SupabaseRest,
+) -> tuple[list[tuple[str, str]], dict[tuple[str, str], int | None]]:
+    """``list_wallet_links`` and, for each link, when it was verified (``verified_at``,
+    unix seconds rounded UP, so a link made during a second counts as after its start;
+    None when the value is missing or unreadable). The grant job never grants a link for a
+    day whose snapshot was taken before it was verified (``grants.granted_links``)."""
+    rows = await _wallet_link_rows(rest, verified=True)
+    return [(uid, ck) for uid, ck, _ in rows], {(uid, ck): at for uid, ck, at in rows}
+
+
+def _verified_at(value: Any) -> int | None:
+    """``wallet_links.verified_at`` (a PostgREST timestamptz) in unix seconds, rounded up;
+    None when absent or unreadable."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if at.tzinfo is None:
+        return None
+    whole = int(at.timestamp())
+    return whole + (1 if at.microsecond else 0)
+
+
+async def _wallet_link_rows(
+    rest: SupabaseRest, *, verified: bool
+) -> list[tuple[str, str, int | None]]:
+    out: list[tuple[str, str, int | None]] = []
+    ignored = 0
     offset = 0
+    select = "user_id,coldkey,verified_at" if verified else "user_id,coldkey"
     while True:
         rows = _rows(
             await rest.call(
                 TABLE_LINKS,
                 "GET",
                 params={
-                    "select": "user_id,coldkey",
+                    "select": select,
                     "order": "coldkey.asc,user_id.asc",
                     "limit": str(PAGE),
                     "offset": str(offset),
@@ -112,8 +151,13 @@ async def list_wallet_links(rest: SupabaseRest) -> list[tuple[str, str]]:
             uid, ck = r.get("user_id"), r.get("coldkey")
             if not isinstance(uid, str) or not isinstance(ck, str):
                 raise LedgerError("wallet_links: user_id and coldkey must be text")
-            out.append((uid, ck))
+            if not is_ss58(ck):
+                ignored += 1
+                continue
+            out.append((uid, ck, _verified_at(r.get("verified_at")) if verified else None))
         if len(rows) < PAGE:
+            if ignored:
+                log.warning("wallet_links: ignored_invalid_address=%d", ignored)
             return out
         offset += PAGE
 
@@ -255,11 +299,12 @@ async def settle_stake(
 ) -> int:
     """``settle_request`` for the stake tier: ``stake_micro`` comes from today's allowance
     and ``bill_micro`` from paid credit. Idempotent on the ref. A short allowance raises
-    ``LedgerError`` with ``detail == "insufficient_allowance"``; an empty paid balance
-    (when ``bill_micro > 0``) ``"insufficient_credit"``. Returns the credit balance in
-    microdollars. ``ref`` is the bare request id; the ``gw:`` prefix is added here. The
-    database treats a replay as the same settlement when user, cost, tier and the TOTAL
-    ``stake_micro + bill_micro`` match, whatever the split."""
+    ``LedgerError`` with ``detail == "insufficient_allowance"``. The paid part never
+    raises ``insufficient_credit``: it is applied even when the credit does not cover it
+    and can take the balance negative. Returns the credit balance in microdollars. ``ref``
+    is the bare request id; the ``gw:`` prefix is added here. The database (fugal-web
+    PR #107) treats a stake-tier replay as the same settlement when user, cost, tier and
+    key match, whatever the amounts or their split."""
     payload: dict[str, Any] = {
         "p_ref": SETTLE_REF_PREFIX + ref,
         "p_user": user_id,

@@ -45,7 +45,7 @@ adds it there.
 | `nonce` | your nonce, echoed | the quote (through `report_data`) |
 | `tls.host`, `tls.spki_sha256`, `tls.cert_sha256` | the name, the sha256 of the served certificate's public key (DER SubjectPublicKeyInfo), the sha256 of the certificate | the quote, for `spki_sha256` |
 | `report_data` | 128 hex, the value above | the quote |
-| `tdx_quote` | the raw Intel TDX v4 quote, hex (for standard tools) | Intel |
+| `tdx_quote` | the raw Intel TDX quote (format v4 or v5, as the host returns it), hex (for standard tools) | Intel |
 | `dstack` | the guest agent's whole answer, hex: quote, event log, Google TPM quote and its attestation-key certificate | Intel and Google |
 | `event_log` | the RTMR3 events (app-id, compose-hash, instance-id, ...), as decoded from `dstack` | the quote, once replayed |
 | `measurements` | `mrtd`, `rtmr0` to `rtmr3`, from the quote | the quote |

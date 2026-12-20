@@ -48,6 +48,8 @@ class StubSubstrate:
         self.runtime: dict[tuple, object] = {}
         self.calls: list[tuple] = []
         self.raise_on: str | None = None
+        self.maps: dict[tuple, list] = {}
+        self.raw: dict[str, object] = {}
 
     # test controls ---------------------------------------------------------
     def set(self, item: str, params: list, value, block: int | None = None):
@@ -89,6 +91,19 @@ class StubSubstrate:
         key = (storage_function, tuple(params or ()))
         value = self.storage.get((block, *key), self.storage.get((None, *key)))
         return Val(value)
+
+    def query_map(self, module, storage_function, params=None, *, block_hash, page_size=100):
+        self._maybe_raise("query_map")
+        self.calls.append(("query_map", module, storage_function, tuple(params or ()), block_hash))
+        block = self._block(block_hash)
+        key = (storage_function, tuple(params or ()))
+        entries = self.maps.get((block, *key), self.maps.get((None, *key), []))
+        return iter([(Val(k), Val(v)) for k, v in entries])
+
+    def rpc_request(self, method, params):
+        self._maybe_raise("rpc")
+        self.calls.append(("rpc", method, tuple(params)))
+        return {"jsonrpc": "2.0", "result": self.raw.get(params[0]), "id": 1}
 
     def runtime_call(self, api, method, params, block_hash):
         self._maybe_raise("runtime")
@@ -604,3 +619,311 @@ def test_same_pool_formulas_as_the_validator():
     alpha = pool_alpha_rao(v["emission_alpha_rao"], v["miner_share_ppb"], v["mech_split_u16"])
     assert alpha == v["pool_alpha_rao"]
     assert pool_ndollars(alpha, v["alpha_price_tao_ppb"], v["tao_usd_micro"]) == v["pool_ndollars"]
+
+
+# ------------------------------------------------------------- conviction locks (v8)
+
+# Read from finney, read-only, at block 9,756,167 (hash 0xc4ef87f2...e186) on 2026-12-19,
+# with async-substrate-interface 2.2.1 (bittensor 10.5.0's). Public chain data. At that
+# block one coldkey (the subnet owner's) locks to the owner hotkey: a perpetual lock, so
+# HotkeyLock equals its Lock exactly and DecayingHotkeyLock is absent; the
+# TotalAlphaStaked backfill cursor is absent (finished).
+FINNEY_LOCK_BLOCK = 9_756_167
+OWNER_COLDKEY = "5Gj9WtHRjdLFrG7bP46rUtdW3K64PkHy8CWzoAAniHrr4zr6"
+OWNER_HOTKEY = "5E4x811vM4DLkrTwMhrMX1deUp9zPt3GJLinxZneBvAMTL5U"
+FINNEY_LOCKS = {
+    "TotalAlphaStaked": 225_883_794_452_026,
+    "SubnetAlphaOut": 287_365_417_039_431,  # includes burned alpha: NOT the total staked
+    "LockingColdkeys": [[OWNER_COLDKEY, ()]],  # query_map(prefix [70, owner hotkey])
+    "availability": {
+        OWNER_COLDKEY: {
+            70: {
+                "total": 25_190_919_774_350,
+                "locked": 24_700_949_194_104,
+                "available": 489_970_580_246,
+            }
+        }
+    },
+    "Lock": {
+        "locked_mass": 24_700_949_194_104,
+        "conviction": {"bits": 455652088161338686963002390872064},
+        "last_update": 9_755_913,
+    },
+    "HotkeyLock": {
+        "locked_mass": 24_700_949_194_104,
+        "conviction": {"bits": 455652088161338686963002390872064},
+        "last_update": 9_755_913,
+    },
+    "DecayingHotkeyLock": None,
+    "migration_raw": None,
+}
+
+
+def finney_locks(head: int = FINNEY_LOCK_BLOCK + 5) -> StubSubstrate:
+    s = StubSubstrate(head=head)
+    s.set("SubnetOwner", [NETUID], OWNER_COLDKEY)
+    s.set("SubnetOwnerHotkey", [NETUID], OWNER_HOTKEY)
+    s.set("TotalAlphaStaked", [NETUID], FINNEY_LOCKS["TotalAlphaStaked"])
+    s.set("Lock", [OWNER_COLDKEY, NETUID, OWNER_HOTKEY], FINNEY_LOCKS["Lock"])
+    s.maps[(None, "LockingColdkeys", (NETUID, OWNER_HOTKEY))] = FINNEY_LOCKS["LockingColdkeys"]
+    s.set_runtime(
+        "StakeInfoRuntimeApi", "get_stake_availability_for_coldkeys", FINNEY_LOCKS["availability"]
+    )
+    return s
+
+
+def test_the_migration_key_is_the_storage_alias_key():
+    # twox128("SubtensorModule") is the pallet prefix every SubtensorModule key starts with.
+    assert S.TOTAL_ALPHA_STAKED_MIGRATION_KEY.startswith("0x658faa385070e074c85bf6b568cf0555")
+    assert len(S.TOTAL_ALPHA_STAKED_MIGRATION_KEY) == 2 + 64
+
+
+def test_subnet_lock_state_on_finneys_answers():
+    s = finney_locks()
+    st = reader(s).subnet_lock_state(NETUID, FINNEY_LOCK_BLOCK)
+    assert st.block == FINNEY_LOCK_BLOCK
+    assert st.subnet_owner_coldkey == OWNER_COLDKEY
+    assert st.subnet_owner_hotkey == OWNER_HOTKEY
+    assert st.total_alpha_staked_rao == 225_883_794_452_026
+    assert st.total_owner_hotkey_locked_rao == 24_700_949_194_104
+    assert dict(st.owner_locks) == {OWNER_COLDKEY: 24_700_949_194_104}
+    # The cross-check: HotkeyLock + DecayingHotkeyLock for the owner hotkey (equal here: the
+    # lock is perpetual, so nothing decays between its last update and the read).
+    hot = FINNEY_LOCKS["HotkeyLock"]["locked_mass"]
+    assert st.total_owner_hotkey_locked_rao == hot + 0
+    # every read at one block hash, the map with the (netuid, owner hotkey) prefix, and the
+    # runtime call with every locking coldkey and only this netuid
+    at = hash_of(FINNEY_LOCK_BLOCK)
+    reads = [c for c in s.calls if c[0] in ("query", "runtime", "query_map")]
+    assert all(c[-1] == at for c in reads)
+    assert ("rpc", "state_getStorage", (S.TOTAL_ALPHA_STAKED_MIGRATION_KEY, at)) in s.calls
+    assert (
+        "query_map",
+        "SubtensorModule",
+        "LockingColdkeys",
+        (NETUID, OWNER_HOTKEY),
+        at,
+    ) in s.calls
+    runtime = [c for c in s.calls if c[0] == "runtime"]
+    assert runtime == [
+        (
+            "runtime",
+            "StakeInfoRuntimeApi",
+            "get_stake_availability_for_coldkeys",
+            [[OWNER_COLDKEY], [NETUID]],
+            at,
+        )
+    ]
+
+
+def test_subnet_lock_state_refuses_while_the_backfill_runs():
+    s = finney_locks()
+    s.raw[S.TOTAL_ALPHA_STAKED_MIGRATION_KEY] = "0x00"  # an empty cursor: still running
+    with pytest.raises(ChainDataUnavailable, match="backfill"):
+        reader(s).subnet_lock_state(NETUID, FINNEY_LOCK_BLOCK)
+    assert not [c for c in s.calls if c[0] == "runtime"]
+
+
+def test_subnet_lock_state_with_no_locks_makes_no_runtime_call():
+    s = finney_locks()
+    s.maps.clear()
+    st = reader(s).subnet_lock_state(NETUID, FINNEY_LOCK_BLOCK)
+    assert st.total_owner_hotkey_locked_rao == 0 and dict(st.owner_locks) == {}
+    assert not [c for c in s.calls if c[0] == "runtime"]
+
+
+def test_many_locking_coldkeys_go_in_batches_at_one_block():
+    s = finney_locks()
+    import hashlib as _h
+
+    from fugal_gateway.chain.keys import ss58_encode
+
+    cks = sorted(ss58_encode(_h.sha256(i.to_bytes(2, "big")).digest()) for i in range(300))
+    s.maps[(None, "LockingColdkeys", (NETUID, OWNER_HOTKEY))] = [[[ck], ()] for ck in cks]
+
+    def answer(params):
+        return {ck: {NETUID: {"total": 9, "locked": 7, "available": 2}} for ck in params[0]}
+
+    s.set_runtime("StakeInfoRuntimeApi", "get_stake_availability_for_coldkeys", answer)
+    st = reader(s).subnet_lock_state(NETUID, FINNEY_LOCK_BLOCK)
+    assert st.total_owner_hotkey_locked_rao == 7 * 300
+    runtime = [c for c in s.calls if c[0] == "runtime"]
+    assert [len(c[3][0]) for c in runtime] == [128, 128, 44]
+
+
+def test_an_answer_for_a_coldkey_not_asked_for_is_an_error():
+    s = finney_locks()
+    s.maps[(None, "LockingColdkeys", (NETUID, OWNER_HOTKEY))] = [[OWNER_COLDKEY, ()], [ALICE, ()]]
+    s.set_runtime(
+        "StakeInfoRuntimeApi",
+        "get_stake_availability_for_coldkeys",
+        {BOB: {NETUID: {"total": 1, "locked": 1, "available": 0}}},
+    )
+    with pytest.raises(ChainReadError, match="not asked for"):
+        reader(s).subnet_lock_state(NETUID, FINNEY_LOCK_BLOCK)
+
+
+def test_a_map_key_that_is_not_an_address_is_an_error():
+    s = finney_locks()
+    s.maps[(None, "LockingColdkeys", (NETUID, OWNER_HOTKEY))] = [["0xdeadbeef", ()]]
+    with pytest.raises(ChainReadError, match="SS58"):
+        reader(s).subnet_lock_state(NETUID, FINNEY_LOCK_BLOCK)
+
+
+def test_owner_locked_is_the_runtimes_locked_only_when_the_lock_points_at_the_owner():
+    s = finney_locks()
+    r = reader(s)
+    assert r.owner_locked_alpha_rao(NETUID, OWNER_COLDKEY, OWNER_HOTKEY, FINNEY_LOCK_BLOCK) == (
+        24_700_949_194_104
+    )
+    # The same coldkey asked about another hotkey: no Lock entry under that key, so 0, even
+    # though the runtime's locked (what locked_alpha_rao returns) is not 0.
+    assert r.owner_locked_alpha_rao(NETUID, OWNER_COLDKEY, BOB, FINNEY_LOCK_BLOCK) == 0
+    assert r.locked_alpha_rao(NETUID, OWNER_COLDKEY, FINNEY_LOCK_BLOCK) == 24_700_949_194_104
+    assert (
+        "query",
+        "SubtensorModule",
+        "Lock",
+        (OWNER_COLDKEY, NETUID, BOB),
+        hash_of(FINNEY_LOCK_BLOCK),
+    ) in s.calls
+
+
+def test_pool_inputs_carry_both_prices_without_changing_equality():
+    got = reader(finney()).pool_inputs(NETUID, 1, BLOCK)
+    assert got.alpha_price_spot_ppb == 2_338_957
+    assert got.alpha_price_moving_ppb == got.alpha_price_tao_ppb  # moving is the larger here
+    plain = PoolInputs(
+        got.emission_alpha_rao,
+        got.miner_share_ppb,
+        got.mech_split_u16,
+        got.alpha_price_tao_ppb,
+        got.tao_usd_micro,
+    )
+    assert plain == PoolInputs(
+        *[
+            getattr(got, f)
+            for f in (
+                "emission_alpha_rao",
+                "miner_share_ppb",
+                "mech_split_u16",
+                "alpha_price_tao_ppb",
+                "tao_usd_micro",
+            )
+        ],
+        alpha_price_spot_ppb=1,
+    )
+
+
+def test_locking_coldkeys_are_read_page_by_page_and_every_page_counts():
+    """The SDK's query_map fetches a page at a time while it is iterated. Every page is
+    read (1,200 keys over three pages of 500), the page size asked for is
+    ``LOCKING_PAGE``, and the 1,200 coldkeys go to the runtime in batches of 128 at the
+    same block hash."""
+    import hashlib as _h
+
+    from fugal_gateway.chain.keys import ss58_encode
+
+    s = finney_locks()
+    cks = sorted(ss58_encode(_h.sha256(b"p" + i.to_bytes(2, "big")).digest()) for i in range(1200))
+    pages: list[int] = []
+
+    def paged(module, storage_function, params=None, *, block_hash, page_size=100):
+        s.calls.append(("query_map", module, storage_function, tuple(params or ()), block_hash))
+        pages.append(page_size)
+
+        def gen():
+            for start in range(0, len(cks), page_size):
+                pages.append(start)  # one fetch per page, as the SDK does
+                for ck in cks[start : start + page_size]:
+                    yield Val(ck), Val(())
+
+        return gen()
+
+    s.query_map = paged
+
+    def answer(params):
+        return {ck: {NETUID: {"total": 3, "locked": 2, "available": 1}} for ck in params[0]}
+
+    s.set_runtime("StakeInfoRuntimeApi", "get_stake_availability_for_coldkeys", answer)
+    st = reader(s).subnet_lock_state(NETUID, FINNEY_LOCK_BLOCK)
+    assert pages == [S.LOCKING_PAGE, 0, 500, 1000]
+    assert len(st.owner_locks) == 1200 and st.total_owner_hotkey_locked_rao == 2400
+    runtime = [c for c in s.calls if c[0] == "runtime"]
+    assert [len(c[3][0]) for c in runtime] == [128] * 9 + [48]
+    assert {c[-1] for c in runtime} == {hash_of(FINNEY_LOCK_BLOCK)}
+    assert sorted(ck for c in runtime for ck in c[3][0]) == cks  # each coldkey once
+
+
+def test_a_batch_answer_that_leaves_a_coldkey_out_reads_it_as_zero():
+    s = finney_locks()
+    s.maps[(None, "LockingColdkeys", (NETUID, OWNER_HOTKEY))] = [[OWNER_COLDKEY, ()], [ALICE, ()]]
+    st = reader(s).subnet_lock_state(NETUID, FINNEY_LOCK_BLOCK)  # ALICE not in the answer
+    assert dict(st.owner_locks) == {ALICE: 0, OWNER_COLDKEY: 24_700_949_194_104}
+
+
+# ------------------------------------------------- the subnet's TAO (tokenomics feed)
+
+# Read from finney (read-only, free) at block 9,756,693 on 2026-12-19: the amounts decode
+# as a plain int, in rao; RecycleOrBurn as the text "Burn".
+FINNEY_SUBNET_TAO_BLOCK = 9_756_693
+FINNEY_SUBNET_TAO = {
+    "SubnetTAO": 265_861_768_852,
+    "SubnetTaoInEmission": 59_814,
+    "SubnetExcessTao": 0,
+    "RecycleOrBurn": "Burn",
+}
+
+
+def finney_subnet_tao() -> StubSubstrate:
+    s = StubSubstrate(head=FINNEY_SUBNET_TAO_BLOCK + 3)
+    for item, value in FINNEY_SUBNET_TAO.items():
+        s.set(item, [NETUID], value)
+    return s
+
+
+def test_subnet_tao_on_finneys_answers_at_one_block_hash():
+    s = finney_subnet_tao()
+    got = reader(s).subnet_tao(NETUID, FINNEY_SUBNET_TAO_BLOCK)
+    assert got.block == FINNEY_SUBNET_TAO_BLOCK
+    assert got.pool_tao_rao == 265_861_768_852
+    assert got.tao_in_emission_rao == 59_814
+    assert got.tao_excess_rao == 0
+    assert got.recycle_or_burn == "burn"
+    at = hash_of(FINNEY_SUBNET_TAO_BLOCK)
+    queries = [c for c in s.calls if c[0] == "query"]
+    assert [(c[2], c[3]) for c in queries] == [
+        ("SubnetTAO", (NETUID,)),
+        ("SubnetTaoInEmission", (NETUID,)),
+        ("SubnetExcessTao", (NETUID,)),
+        ("RecycleOrBurn", (NETUID,)),
+    ]
+    assert all(c[-1] == at for c in queries)
+
+
+@pytest.mark.parametrize(
+    ("value", "fate"), [("Burn", "burn"), ("Recycle", "recycle"), ({"Recycle": None}, "recycle")]
+)
+def test_recycle_or_burn_decodes_both_variants(value, fate):
+    s = finney_subnet_tao()
+    s.set("RecycleOrBurn", [NETUID], value)
+    s.set("SubnetExcessTao", [NETUID], 493_987)
+    got = reader(s).subnet_tao(NETUID, FINNEY_SUBNET_TAO_BLOCK)
+    assert (got.recycle_or_burn, got.tao_excess_rao) == (fate, 493_987)
+
+
+@pytest.mark.parametrize("bad", [None, "burn", "Other", 0, {"Burn": None, "Recycle": None}])
+def test_recycle_or_burn_of_another_shape_is_an_error(bad):
+    s = finney_subnet_tao()
+    s.set("RecycleOrBurn", [NETUID], bad)
+    with pytest.raises(ChainReadError):
+        reader(s).subnet_tao(NETUID, FINNEY_SUBNET_TAO_BLOCK)
+
+
+@pytest.mark.parametrize("item", ["SubnetTAO", "SubnetTaoInEmission", "SubnetExcessTao"])
+@pytest.mark.parametrize("bad", [None, -1, True, "265859470940", 1.5, {"bits": 1}])
+def test_subnet_tao_of_a_wrong_shape_is_an_error_never_a_number(item, bad):
+    s = finney_subnet_tao()
+    s.set(item, [NETUID], bad)
+    with pytest.raises(ChainReadError):
+        reader(s).subnet_tao(NETUID, FINNEY_SUBNET_TAO_BLOCK)

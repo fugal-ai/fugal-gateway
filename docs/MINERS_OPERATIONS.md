@@ -26,6 +26,10 @@ the miner state directory (`FUGAL_GATEWAY_MINERS_DIR`):
 <miners dir>/terms.json, terms/       the current miner terms and every text ever set
 <miners dir>/served_feedback.json     which finished requests are already counted
 <miners dir>/finalizer/               which epochs are closed, built, published, late
+<miners dir>/lock_records.sqlite      lock allowance: each day's record and each published
+                                      epoch's pool, L, reserve and payer split (control
+                                      writes; only with a stake feature on, see
+                                      docs/CREDITS_OPERATIONS.md)
 ```
 
 Treat the directory like a key file: whoever can read `registry.sqlite` or the snapshot
@@ -126,8 +130,10 @@ the credit features) and, by `control`, `FUGAL_GATEWAY_REGISTRY_HOST`,
 With miner supply on, `control` also needs `FUGAL_GATEWAY_CATALOG` (it prices offers from
 the catalog). Give both processes the same catalog file: a miner's price is the catalog's
 retail price less the miner's discount, computed by `control`, and the buyer's charge is
-capped at retail by `serve`. Both `/health` answers show the catalog's hash so you can
-check.
+capped at retail by `serve`. For a model whose prompt caching is not automatic (Claude, and
+models with no caching recorded) that price has no cache-write rate: the relay sends no cache
+markers, so any cache write is paid at the miner's discounted input rate. Both `/health`
+answers show the catalog's hash so you can check.
 
 ## 3. Subcommands
 
@@ -550,7 +556,7 @@ the other suppliers when miners are not.
 
 Served on the control port whether or not miner supply is on. `status`, `jobs` and
 `journal` are always there; `registry`, `feedback`, `finalizer` and `chain` exist only
-with miner supply on; `credits` exists only while a credit job is on and is described in
+with miner supply on; `lock_records` only with miner supply and a stake feature on; `credits` exists only while a credit job is on and is described in
 `docs/CREDITS_OPERATIONS.md` ("Reading the control `/health`"). The Host rule of section 4
 applies to it.
 
@@ -577,6 +583,7 @@ applies to it.
 | `finalizer.open` | Epochs closed but not yet published or declared late. Normally empty or one. |
 | `finalizer.late_waiting` | Late epochs whose earnings are waiting to be carried. Section 9. |
 | `finalizer.conflict`, `dropped` | Epochs in conflict, or given up, among the newest 24. Section 9. |
+| `lock_records.last_error` | The lock allowance's per-epoch records (`lock_records.sqlite`): null, or the error class of the last attempt to write them after a finalizer tick (retried every tick; the finalizer's own result is never affected). |
 | `chain` | `reader` (`substrate` on a real deployment), `network` (the setting), `genesis` (the hash read from the chain at start; finney's begins `0x2f0555cc`), and `reconnects` (how many times the connection was remade). This is the one reader of the process: the credit jobs read through it too. |
 
 The jobs: `reconcile` (as before), `registry-terms` (picks up a terms change),
@@ -708,7 +715,29 @@ same, on what was collected.
 - **An account that has never bought credit is not served by miner routes** (402
   `miners_need_purchase`; owner decision 2026-12-13). The account's first purchase opens
   miner routes to it. Billing checks it a second time (`handlers.charge.decide`). The stake
-  allowance of a hotkey account (which always counts as a purchaser) is unchanged.
+  allowance of a hotkey account (which always counts as a purchaser) is unchanged. **Exception
+  (tokenomics v8, owner decision 2026-12-19): the lock is enough.** Such an account may
+  spend its lock ALLOWANCE at miners: the request is allowance-only (never its starter
+  credit; never split onto credit at settlement), priced by the cheapest-route guard; see
+  `docs/CREDITS_OPERATIONS.md` ("Serving the allowance").
+
+- **Tokenomics v8 (2026-12-19): stake-allowance and hotkey requests are served by miners
+  only.** The reverse of the rule above: those two payers never reach a supplier Fugal
+  pays dollars for, and failover after a miner fails stays on miners. With no miner left, a
+  hotkey request is refused (503 `hotkey_needs_miner` while miners serve the model, else 400)
+  and an allowance request falls back to the account's paid credit or is refused; the table
+  is in `docs/CREDITS_OPERATIONS.md` ("Miners only"). An allowance pays only a miner priced
+  strictly below the cheapest non-miner route the catalog lists for the model (the
+  cheapest-route guard, rate by rate: every token class and context tier at or below Fugal's
+  lowest rate, strictly below on input and output).
+
+- **Tokenomics v8 (2026-12-19): the pool gate is two switches when a stake feature is on.**
+  The snapshot (version 5) carries `lockers_open` and `buyers_open` beside `open`; a relay
+  offers its routes while either is open and the answer path applies the payer's own. With
+  no stake feature on the snapshot stays version 4. An older (or rolled-back) `serve` reads
+  version 5 as malformed and offers NO miner route to anyone: upgrade `serve` before
+  switching a stake feature on, and switch the stake features off in `control` before
+  rolling `serve` back (`docs/CREDITS_OPERATIONS.md`, "Serving the allowance").
 
 - Relay receipts are verified with the TD key the relay's attestation bound, which the
   snapshot (version 2) carries per worker. A valid receipt is "valid"; a bad one is

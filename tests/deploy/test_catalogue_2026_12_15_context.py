@@ -1,5 +1,7 @@
 """The 2026-12-15 context-window catalogue step (``tools/catalog_2026_12_15_context.py``, 15d),
-checked on the file as shipped: every product on sale carries its maker's published window
+checked on its output, saved as tests/fixtures/deploy/catalog.production-2026-12-15d.json (the
+input of the 2026-12-19 step, tests/deploy/test_catalogue_2026_12_19_saygm_writes.py, which is
+what ships): every product on sale carries its maker's published window
 and maximum output, or a null with a reason; prompt caps below the maker's limit are lifted
 where every route bills the long-context tier correctly (owner approval 2026-12-15).
 No network: SayGM's and OpenRouter's lists are saved under tests/fixtures/prices/."""
@@ -18,7 +20,7 @@ from tools import catalog_2026_12_15_context as STEP
 from tools.catalog_2026_12_13 import above_cap
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-CATALOG_PATH = ROOT / "deploy" / "catalog.production.json"
+CATALOG_PATH = ROOT / "tests" / "fixtures" / "deploy" / "catalog.production-2026-12-15d.json"
 BEFORE = ROOT / "tests" / "fixtures" / "deploy" / "catalog.production-2026-12-15c.json"
 PRICES = ROOT / "tests" / "fixtures" / "prices"
 SAYGM = PRICES / "saygm_models_2026-12-13_subset.json"
@@ -98,7 +100,7 @@ def _step(doc=None):
     return STEP.step(_before() if doc is None else doc, _saygm(), _openrouter(), _zdr())
 
 
-def test_the_step_regenerates_the_shipped_catalogue_exactly():
+def test_the_step_regenerates_the_saved_15d_catalogue_exactly():
     doc = _step()
     assert json.dumps(doc, indent=1) + "\n" == CATALOG_PATH.read_text()
     assert CATALOG.version == STEP.VERSION == "production-2026-12-15d"

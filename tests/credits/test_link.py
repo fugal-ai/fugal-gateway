@@ -54,7 +54,12 @@ def test_message_names_user_coldkey_nonce_expiry_and_is_shell_safe():
     assert ALICE_UID in c.message and CK in c.message and c.nonce in c.message
     assert "Expires: 2027-01-15T08:10:00Z" in c.message
     assert "'" not in c.message and '"' not in c.message
-    assert c.as_json()["btcli_command"].endswith(f"--message '{c.message}'")
+    cmd = c.as_json()["btcli_command"]
+    # btcli 11.3.8: --wallet (global), coldkey by default (no --no-use-hotkey), --json
+    assert cmd == f"btcli wallet sign --wallet YOUR_WALLET --message '{c.message}' --json"
+    assert "<" not in cmd and ">" not in cmd and "--wallet-name" not in cmd
+    assert "free" not in c.message.lower()
+    assert "costs nothing and moves no funds" in c.message
 
 
 def test_raw_signature_verifies():
@@ -137,9 +142,34 @@ def test_parse_signature_accepts_what_users_paste():
     assert parse_signature(h[:64] + "\n  " + h[64:]) == raw
     assert parse_signature(json.dumps({"signed_message": h, "signer_address": CK})) == raw
     assert parse_signature("01" + h) == raw
-    for bad in ("zz", h[:-2], "02" + h, "{", 5, "x" * 3000):
+    for bad in ("zz", h[:-2], "02" + h, "{", 5, "x" * 3000, '{"signer_address": "x"}'):
         with pytest.raises(LinkError):
             parse_signature(bad)
+
+
+def test_parse_signature_takes_the_whole_btcli_json_output_as_pasted():
+    """``btcli wallet sign ... --json`` prints an indented object (rich's print_json);
+    pasted whole, with its line breaks, or with the long hex wrapped by the terminal."""
+    raw = sr25519.sign(KP, b"x")
+    h = raw.hex()
+    pasted = json.dumps({"signed_message": h, "signer_address": CK}, indent=2) + "\n"
+    assert "\n" in pasted.strip()
+    assert parse_signature(pasted) == raw
+    wrapped = pasted.replace(h, h[:70] + "\n" + h[70:])
+    assert parse_signature(wrapped) == raw
+
+
+def test_parse_signature_takes_a_bare_hex_signature():
+    raw = sr25519.sign(KP, b"x")
+    assert parse_signature(raw.hex()) == raw
+    assert parse_signature("  0x" + raw.hex() + "\n") == raw
+
+
+def test_a_challenge_signed_from_the_btcli_json_output_links():
+    c = challenge()
+    sig = sign(KP, c.message)[2:]
+    out = json.dumps({"signed_message": sig, "signer_address": CK}, indent=2)
+    assert verify(c.message, out).coldkey == CK
 
 
 def test_nonce_store_single_use_and_expiry():
