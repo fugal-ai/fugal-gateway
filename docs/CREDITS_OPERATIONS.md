@@ -498,6 +498,15 @@ derived. The field list and where each number comes from are in `docs/WEB_CONTRA
   counted once epoch E + 2 has started, with the validator's weight rule). It writes
   `<FUGAL_GATEWAY_MINERS_DIR>/tokenomics_live.json` whole or not at all (temporary file,
   fsync, rename).
+- **The largest locks** (2026-12-21, optional `top_locks` and `lockers_count`): from the
+  day record's own chain read (every lock pointed at the owner hotkey at the snapshot
+  block, less Fugal Labs' wallets and the subnet owner), kept in the lock records' table
+  `lock_day_public` beside the record, so a rerun reads no chain and never the wallet
+  links. A day recorded before the release has no such row and the feed shows neither field
+  that day. A rollback ignores the table.
+- **The grant minimum** (2026-12-21, optional `allowance_min_locked_alpha`, only with the
+  grant job on): the day record's `min_stake_rao` (`FUGAL_STAKE_MIN_ALPHA` as recorded at
+  the snapshot), at least 1 rao, so the site's figure is the one the day's grants used.
 - **Serve only reads that file**, at most once every 30 s, and keeps the answer in memory;
   callers are limited per address like the public `/health`. It never reads the chain or
   a database for this route, and answers only the documented fields.

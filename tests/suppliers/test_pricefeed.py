@@ -555,3 +555,31 @@ def test_a_refused_row_carries_no_confirmation_time(tmp_path):
     book = PriceBook(str(tmp_path / "prices.json"), catalog())
     # The catalog row stands (above list is never served), and that time was not its.
     assert book.row_for("chutes:z/glm") is None and book.checked_at("chutes:z/glm") is None
+
+
+def test_a_route_the_catalog_no_longer_lists_is_never_reported_stale(tmp_path):
+    """2026-12-21 (catalogue 21a removed four SayGM routes; 14b removed seven Gemini ones):
+    the refresh keeps a removed route's entry in the file, untouched, so a rollback to the
+    catalogue that listed it reads it back, but the serving side no longer reports it as
+    unconfirmed on /health for ever. A route still listed is judged as before."""
+    row = make_price_row("refresh/x", 700_000, 2_000_000)
+    doc = {
+        "schema": "fugal.gateway.prices/1",
+        "routes": {
+            "chutes:z/glm": {"applied": None, "added_at": 5},
+            "saygm:z/gone": {"applied": price_row_to_json(row), "confirmed_at": 5},
+        },
+        "problems": [],
+        "written_at": 10_000,
+        "stale_after_s": 3600,
+    }
+    path = tmp_path / "prices.json"
+    path.write_text(json.dumps(doc))
+    book = PriceBook(str(path), catalog(), now=lambda: 10_001)
+    problems = book.problems()
+    assert any("chutes:z/glm has not been confirmed" in p for p in problems)
+    assert not any("saygm:z/gone" in p for p in problems)
+    # The file is not rewritten by reading it, and a book without a catalogue (what an
+    # older reader without one would do) still judges every entry.
+    assert json.loads(path.read_text()) == doc
+    assert any("saygm:z/gone" in p for p in PriceBook(str(path), now=lambda: 10_001).problems())

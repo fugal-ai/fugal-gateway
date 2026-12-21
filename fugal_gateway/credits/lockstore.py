@@ -5,6 +5,10 @@ lock_records.sqlite``). It survives a restart; it is not shared with the serving
 - ``lock_days``: the ``DayRecord`` of each day (``credits.grants``): the values the day's
   grants were computed from, read at one block before anything was written. Written once
   per day (the first write stands), so a rerun computes the same grants without the chain.
+- ``lock_day_public`` (2026-12-21, additive): each day's public locks
+  (``DayRecord.public_locks``, for the public feed's ``top_locks``), written with the day's
+  record and read back onto it; kept apart from the record's text so a build before it
+  reads every record unchanged (it ignores the table).
 - ``lock_epochs``: for each epoch the finalizer published, the pool it used, the day's L
   in force at the epoch's end, the lockers' reserve of that pool, and the miners'
   earnings split by payer (lockers' allowance part, buyers' paid part). Written once per
@@ -21,6 +25,7 @@ or None: an older day's L is never used), and ``LockStore.epoch`` / ``LockStore.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import sqlite3
 import threading
@@ -43,6 +48,12 @@ CREATE TABLE IF NOT EXISTS lock_days (
   refused       TEXT
 );
 CREATE INDEX IF NOT EXISTS lock_days_block ON lock_days (block);
+-- ADDITIVE (2026-12-21): each day's public locks (``DayRecord.public_locks``), apart from
+-- the record's text so a build before it reads every record unchanged.
+CREATE TABLE IF NOT EXISTS lock_day_public (
+  day           TEXT PRIMARY KEY,
+  locks         TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS lock_epochs (
   epoch_index   INTEGER PRIMARY KEY CHECK (epoch_index >= 0),
   record        TEXT NOT NULL,
@@ -105,11 +116,35 @@ class LockStore:
         """Store the day's record unless one is stored; return the stored one (the first
         write stands)."""
         with self._lock:
-            self._conn.execute(
-                "INSERT OR IGNORE INTO lock_days (day, block, record, written_at_ms) "
-                "VALUES (?, ?, ?, ?)",
-                (record.day.isoformat(), record.block, record.to_json(), int(time.time() * 1000)),
-            )
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = self._conn.execute(
+                    "INSERT OR IGNORE INTO lock_days (day, block, record, written_at_ms) "
+                    "VALUES (?, ?, ?, ?)",
+                    (
+                        record.day.isoformat(),
+                        record.block,
+                        record.to_json(),
+                        int(time.time() * 1000),
+                    ),
+                )
+                # The public locks go with the record that is stored, never with a later
+                # read of the same day (the first write stands for both).
+                if cur.rowcount == 1 and record.public_locks is not None:
+                    self._conn.execute(
+                        "INSERT OR IGNORE INTO lock_day_public (day, locks) VALUES (?, ?)",
+                        (
+                            record.day.isoformat(),
+                            json.dumps(
+                                dict(sorted(record.public_locks.items())),
+                                separators=(",", ":"),
+                            ),
+                        ),
+                    )
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
         stored = self.day(record.day)
         assert stored is not None
         return stored
@@ -119,7 +154,21 @@ class LockStore:
             row = self._conn.execute(
                 "SELECT record FROM lock_days WHERE day = ?", (day.isoformat(),)
             ).fetchone()
-        return None if row is None else DayRecord.from_json(row[0])
+        return None if row is None else self._load(row[0])
+
+    def _load(self, text: str) -> DayRecord:
+        """A stored record with its public locks, when its day has them."""
+        rec = DayRecord.from_json(text)
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT locks FROM lock_day_public WHERE day = ?", (rec.day.isoformat(),)
+            ).fetchone()
+        if row is None:
+            return rec
+        locks = {str(k): int(v) for k, v in json.loads(row[0]).items()}
+        if any(v < 0 for v in locks.values()):
+            raise ValueError("a negative lock in the stored public locks")
+        return dataclasses.replace(rec, public_locks=locks)
 
     def mark_refused(self, day: date, reason: str) -> None:
         """The day was found not grantable: its record is kept for audit but never served
@@ -143,7 +192,7 @@ class LockStore:
                 "SELECT record FROM lock_days WHERE day = ? AND refused IS NULL",
                 (day.isoformat(),),
             ).fetchone()
-        return None if row is None else DayRecord.from_json(row[0])
+        return None if row is None else self._load(row[0])
 
     def latest_day(self, on_or_before: date | None = None) -> DayRecord | None:
         """The newest usable record (not refused)."""
@@ -152,7 +201,7 @@ class LockStore:
             sql, args = sql + " AND day <= ?", (on_or_before.isoformat(),)
         with self._lock:
             row = self._conn.execute(sql + " ORDER BY day DESC LIMIT 1", args).fetchone()
-        return None if row is None else DayRecord.from_json(row[0])
+        return None if row is None else self._load(row[0])
 
     def day_for_epoch_end(self, block: int) -> DayRecord | None:
         """The usable record of the UTC day ``block`` falls in, or None. The candidate is
@@ -168,7 +217,7 @@ class LockStore:
             ).fetchone()
         if row is None:
             return None
-        rec = DayRecord.from_json(row[0])
+        rec = self._load(row[0])
         return rec if rec.covers(int(block)) else None
 
     # ----------------------------------------------------------------- epochs

@@ -191,7 +191,8 @@ def test_unknown_keys_in_the_file_are_dropped_not_passed_through(tmp_path):
     raw = {**document(), "alpha_price_usd": "0.01", "note": {"pool_micro": 5}, "x": 1}
     (tmp_path / F.FILENAME).write_bytes(json.dumps(raw).encode())
     body = json.loads(feed_file(tmp_path).body())
-    assert body == document() and set(body) == set(F.KNOWN_FIELDS)
+    assert body == document() and set(body) <= set(F.KNOWN_FIELDS)
+    assert set(F.REQUIRED_FIELDS) <= set(body)
 
 
 def test_a_deeply_nested_small_file_hits_the_recursion_path_and_is_404(tmp_path):

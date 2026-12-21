@@ -134,6 +134,10 @@ SOURCE_KEYS = frozenset(
 # The state-file id of a route's SHOWN figure (``shown_input`` / ``shown_output``): refreshed
 # by the same rules as the route's ordering row, read only by the public feed.
 SHOWN = "#shown"
+# A route's ``source_error`` when its supplier's price source answered but does not list
+# the route's upstream model (the model is probably no longer served there). The miner
+# registry reads it to avoid checking a provider on such a model (registry/api.py).
+SOURCE_UNLISTED = "the source does not list this model"
 
 
 class PriceSourceError(ValueError):
@@ -294,6 +298,20 @@ def write_state(path: str | os.PathLike[str], doc: Mapping[str, Any]) -> None:
         raise
 
 
+def unlisted_route_ids(doc: Mapping[str, Any]) -> frozenset[str]:
+    """The routes whose price source answered, on its last refresh, without listing the
+    route's upstream model (``source_error`` is ``SOURCE_UNLISTED``). A source that could
+    not be read is not counted: that says nothing about one model."""
+    routes = doc.get("routes")
+    if not isinstance(routes, Mapping):
+        return frozenset()
+    return frozenset(
+        rid
+        for rid, entry in routes.items()
+        if isinstance(entry, Mapping) and entry.get("source_error") == SOURCE_UNLISTED
+    )
+
+
 def read_state(path: str | os.PathLike[str]) -> dict[str, Any]:
     try:
         doc = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -413,7 +431,7 @@ class PriceRefresher:
             entry.pop("source_error", None)
             found = got.get(t.route.upstream_model)
             if found is None:
-                entry["source_error"] = "the source does not list this model"
+                entry["source_error"] = SOURCE_UNLISTED
                 problems.append(
                     f"The price source of route {rid} does not list {t.route.upstream_model}."
                 )
@@ -810,7 +828,12 @@ class PriceBook:
                 checked[rid] = at
             first = entry.get("added_at") if isinstance(entry, Mapping) else None
             seen = at if isinstance(at, int) else first
-            if isinstance(seen, int) and not isinstance(seen, bool):
+            # Staleness only for a route the catalog still lists (2026-12-21): the refresh
+            # keeps a removed route's entry in the file (a rollback to the catalog that had
+            # it reads it back), but it is never refreshed again, so judged here it would
+            # be reported stale on /health for ever (the 2026-12-14 Gemini removals did).
+            current = self._catalog is None or rid in listed
+            if current and isinstance(seen, int) and not isinstance(seen, bool):
                 last_seen[rid] = seen
             applied = entry.get("applied") if isinstance(entry, Mapping) else None
             if not isinstance(applied, Mapping):

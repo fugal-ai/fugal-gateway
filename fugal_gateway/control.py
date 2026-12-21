@@ -1738,6 +1738,10 @@ def build_miner_control(
             probe_plan=plan,
             clock=seams.clock,
             resolver=seams.resolver,
+            # The price refresh's state file (same setting the refresh job writes to):
+            # read only, to keep a model its supplier no longer lists out of the
+            # provider check (registry/api.py ``_probe_model``).
+            prices_path=(env.get("FUGAL_GATEWAY_PRICES") or "").strip(),
         )
         registry.verifier_ready()
         feedback = ServedFeedback(journal, store, miners.feedback_path)

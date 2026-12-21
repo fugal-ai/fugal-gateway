@@ -67,6 +67,19 @@ Where each number comes from
   "recycle", read now and applied to the whole range) the total is null: nothing is called
   burned that was recycled.
 
+``top_locks`` and ``lockers_count`` (2026-12-21, optional): the day record's public locks
+(``DayRecord.public_locks``: every coldkey locked to the owner hotkey at the snapshot block,
+from the chain read alone, less Fugal Labs' own wallets and the subnet owner, the same set
+``public_alpha_locked`` leaves out). ``top_locks`` is the largest 50, largest first then by
+address, each ``{"coldkey", "locked_alpha"}``; ``lockers_count`` how many there are in all.
+A wallet linked to a Fugal account and one that is not are listed alike: the links are never
+read for this. Absent (both) for a day record made before they were kept.
+
+``allowance_min_locked_alpha`` (2026-12-21, optional; only with the grant job on): the
+smallest total a user's linked wallets must have locked to the owner hotkey for the day's
+grant: the day record's ``min_stake_rao`` (``FUGAL_STAKE_MIN_ALPHA`` as recorded at the
+snapshot, so the page and the day's grant never disagree), at least 1 rao.
+
 Every amount is a decimal string in WHOLE units (alpha or TAO) with exactly 9 decimals,
 converted from rao by integer arithmetic (``whole``); the share fields are fractions from 0
 to 1 in the same form (``fraction``, rounded down).
@@ -163,7 +176,24 @@ EXTRA_FIELDS = (
     "burned_epochs_unreadable",
     "burned_epochs_uncounted",
 )
-KNOWN_FIELDS = (*FIELDS, *EXTRA_FIELDS)  # everything the feed may hold; serve drops the rest
+REQUIRED_FIELDS = (*FIELDS, *EXTRA_FIELDS)
+# OPTIONAL (2026-12-21, additive): the largest public locks of the day record, and how many
+# public wallets lock at all. Both present or both absent: absent for a day record made
+# before they were kept (``DayRecord.public_locks`` None). A reader that does not know them
+# drops them (``known_fields``), so an older serving process still answers.
+OPTIONAL_FIELDS = ("top_locks", "lockers_count")
+# OPTIONAL (2026-12-21, additive): the smallest total a user's linked wallets must have
+# locked that day to be granted an allowance: the day record's ``min_stake_rao`` (the
+# grant job's ``FUGAL_STAKE_MIN_ALPHA`` as recorded at the snapshot, so the page and the
+# grant agree), at least 1 rao (a grant needs a lock above zero). Absent with the grant job
+# off.
+ALLOWANCE_MIN_FIELD = "allowance_min_locked_alpha"
+KNOWN_FIELDS = (
+    *REQUIRED_FIELDS,
+    *OPTIONAL_FIELDS,
+    ALLOWANCE_MIN_FIELD,
+)  # all the feed may hold; serve drops the rest
+TOP_LOCKS_MAX = 50
 _INT_FIELDS = (
     "as_of_block",
     "netuid",
@@ -383,9 +413,11 @@ def build_document(
     written_at: int,
     demand_u_ppb: int | None = None,
     fee_ceiling_bps: int = DEFAULT_FEE_CEILING_BPS,
+    grants_on: bool = False,
 ) -> dict[str, Any]:
     """The feed document (module docstring). Pure. ``demand_u_ppb``: the demand fee's ``u``
-    (None: the fee is off, and its two fields are null)."""
+    (None: the fee is off, and its two fields are null). ``grants_on``: the grant job is on
+    (``FUGAL_GATEWAY_STAKE_GRANTS``), so ``allowance_min_locked_alpha`` is shown."""
     as_of = day.taken_at if day.taken_at > 0 else midnight(day.day)
     reserve = day.reserve(day.pool_day_rao)  # as control's switches (``_todays_reserve``)
     tao_in = tao.tao_in_emission_rao + tao.tao_excess_rao
@@ -424,7 +456,107 @@ def build_document(
         else fraction(*share_text(demand_u_ppb, fee_ceiling_bps)),
         "written_at_utc": utc_text(written_at),
     }
+    doc.update(top_locks_fields(day))
+    if grants_on:
+        doc[ALLOWANCE_MIN_FIELD] = whole(allowance_min_rao(day))
     return check_document(doc)
+
+
+def allowance_min_rao(day: DayRecord) -> int:
+    """The smallest total lock a user's linked wallets (not Fugal Labs') need for the day's
+    grant: ``grants.allowance_micro`` grants nothing when ``l_u`` is 0 or below
+    ``min_stake_rao``, so it is ``min_stake_rao``, and at least 1 rao."""
+    return max(1, int(day.min_stake_rao))
+
+
+def top_locks_fields(day: DayRecord) -> dict[str, Any]:
+    """``top_locks`` and ``lockers_count`` from the day record's public locks (module
+    docstring), or nothing for a record without them. Largest first, then by address; at
+    most ``TOP_LOCKS_MAX``; zero amounts and the excluded wallets left out (the record has
+    neither; checked again here). Their sum is at most ``public_alpha_locked``; a record
+    whose public locks would sum to more (``l_pub`` is capped at ``H_pub``) shows none."""
+    if day.public_locks is None:
+        return {}
+    excluded = set(day.excluded_coldkeys)
+    locks = sorted(
+        ((ck, int(v)) for ck, v in day.public_locks.items() if v > 0 and ck not in excluded),
+        key=lambda kv: (-kv[1], kv[0]),
+    )
+    if sum(v for _, v in locks) > day.l_pub_rao:
+        log.error("tokenomics feed: the day's public locks exceed l_pub; top_locks left out")
+        return {}
+    try:
+        fields = {
+            "top_locks": [
+                {"coldkey": ck, "locked_alpha": whole(v)} for ck, v in locks[:TOP_LOCKS_MAX]
+            ],
+            "lockers_count": len(locks),
+        }
+        _check_top_locks({**fields, "public_alpha_locked": whole(day.l_pub_rao)})
+    except (ValueError, TypeError) as e:
+        # Never the whole feed for these two optional fields; never the entry itself.
+        log.error("tokenomics feed: top_locks left out (%s)", type(e).__name__)
+        return {}
+    return fields
+
+
+def without_bad_optional(doc: dict[str, Any]) -> dict[str, Any]:
+    """``doc`` less any optional field that does not check (for the serving side: a bad
+    optional field drops only itself, the feed still answers)."""
+    if ALLOWANCE_MIN_FIELD in doc:
+        v = doc[ALLOWANCE_MIN_FIELD]
+        if not isinstance(v, str) or not _DECIMAL.match(v) or _rao(v) == 0:
+            log.error("tokenomics feed: %s in the file left out", ALLOWANCE_MIN_FIELD)
+            doc = {k: x for k, x in doc.items() if k != ALLOWANCE_MIN_FIELD}
+    if not any(f in doc for f in OPTIONAL_FIELDS):
+        return doc
+    try:
+        _check_top_locks(doc)
+    except (ValueError, TypeError, KeyError) as e:
+        log.error("tokenomics feed: top_locks in the file left out (%s)", type(e).__name__)
+        return {k: v for k, v in doc.items() if k not in OPTIONAL_FIELDS}
+    return doc
+
+
+def _rao(text: str) -> int:
+    """The inverse of ``whole``."""
+    units, _, frac = text.partition(".")
+    return int(units) * _ONE + int(frac)
+
+
+def _check_top_locks(doc: Mapping[str, Any]) -> None:
+    from fugal_gateway.chain import keys
+
+    present = [f for f in OPTIONAL_FIELDS if f in doc]
+    if not present:
+        return
+    if len(present) != len(OPTIONAL_FIELDS):
+        raise ValueError("top_locks and lockers_count come together")
+    top, count = doc["top_locks"], doc["lockers_count"]
+    _count(count, "lockers_count")
+    if not isinstance(top, list) or len(top) > TOP_LOCKS_MAX or len(top) > count:
+        raise ValueError("top_locks is not a list of at most 50 entries")
+    if count <= TOP_LOCKS_MAX and len(top) != count:
+        raise ValueError("top_locks leaves out a locker")
+    seen: set[str] = set()
+    order = []
+    for e in top:
+        if not isinstance(e, dict) or set(e) != {"coldkey", "locked_alpha"}:
+            raise ValueError("a top_locks entry is not {coldkey, locked_alpha}")
+        try:
+            keys.ss58_decode(e["coldkey"])
+        except Exception:  # noqa: BLE001 - any failure is "not an address"
+            raise ValueError("a top_locks coldkey is not an SS58 address") from None
+        _amount(e["locked_alpha"], "locked_alpha")
+        rao = _rao(e["locked_alpha"])
+        if rao == 0 or e["coldkey"] in seen:
+            raise ValueError("a top_locks entry is zero or repeated")
+        seen.add(e["coldkey"])
+        order.append((-rao, e["coldkey"]))
+    if order != sorted(order):
+        raise ValueError("top_locks is not largest first, then by address")
+    if sum(-r for r, _ in order) > _rao(doc["public_alpha_locked"]):
+        raise ValueError("top_locks sums to more than public_alpha_locked")
 
 
 def _keys(obj: Any) -> list[str]:
@@ -466,7 +598,7 @@ def check_document(doc: Any) -> dict[str, Any]:
     for k in _keys(doc):
         if any(part in k.lower() for part in FORBIDDEN_KEY_PARTS):
             raise ValueError("the feed holds a price or dollar field")
-    missing = [f for f in KNOWN_FIELDS if f not in doc]
+    missing = [f for f in REQUIRED_FIELDS if f not in doc]
     if missing:
         raise ValueError(f"the feed lacks {missing[0]}")
     if any(k not in KNOWN_FIELDS for k in doc):
@@ -504,6 +636,11 @@ def check_document(doc: Any) -> dict[str, Any]:
             raise ValueError("recycled alpha is not burned: the total must be null")
     else:
         raise ValueError("unearned_alpha_fate is neither burn nor recycle")
+    _check_top_locks(doc)
+    if ALLOWANCE_MIN_FIELD in doc:
+        _amount(doc[ALLOWANCE_MIN_FIELD], ALLOWANCE_MIN_FIELD)
+        if _rao(doc[ALLOWANCE_MIN_FIELD]) == 0:
+            raise ValueError("allowance_min_locked_alpha is zero")
     return doc
 
 
@@ -540,7 +677,9 @@ class FeedWriter:
         clock: Callable[[], float] = time.time,
         demand: Callable[[], int | None] | None = None,
         fee_ceiling_bps: int = DEFAULT_FEE_CEILING_BPS,
+        grants_on: bool = False,
     ) -> None:
+        self.grants_on = grants_on
         self.demand = demand  # None: the demand fee is off (its fields stay null)
         self.fee_ceiling_bps = fee_ceiling_bps
         self.chain = chain
@@ -579,6 +718,7 @@ class FeedWriter:
             written_at=int(self.clock()),
             demand_u_ppb=u,
             fee_ceiling_bps=self.fee_ceiling_bps,
+            grants_on=self.grants_on,
         )
         write_document(self.path, doc)
         return doc
@@ -587,13 +727,16 @@ class FeedWriter:
         await asyncio.to_thread(self.run_once)
 
 
-def writer_for(miners: Any, *, fee_ceiling_bps: int = DEFAULT_FEE_CEILING_BPS) -> FeedWriter:
+def writer_for(
+    miners: Any, *, fee_ceiling_bps: int = DEFAULT_FEE_CEILING_BPS, grants_on: bool = False
+) -> FeedWriter:
     """The writer for a ``control.MinerControl`` (its chain reader, lock store, finalizer
     and epoch clock, and its demand measure when the demand fee is on)."""
     demand = getattr(miners, "demand", None)
     return FeedWriter(
         demand=None if demand is None else demand.u_ppb,
         fee_ceiling_bps=fee_ceiling_bps,
+        grants_on=grants_on,
         chain=miners.chain,
         lock_day=miners.lock_day,
         burned=BurnLedger(miners.finalizer_state.records, miners.finalizer.artifact_files),
@@ -619,11 +762,16 @@ def feed_jobs(ctx: Any) -> list[PeriodicJob]:
         raise ConfigError("; ".join(problems))
     from fugal_gateway.billing.pricing import PricingConfig
 
-    writer = writer_for(miners, fee_ceiling_bps=PricingConfig.from_env(ctx.env).fee_ceiling_bps)
+    writer = writer_for(
+        miners,
+        fee_ceiling_bps=PricingConfig.from_env(ctx.env).fee_ceiling_bps,
+        grants_on=cfg.grants,
+    )
     return [PeriodicJob(JOB_FEED, INTERVAL_S, writer.run, run_at_start=True)]
 
 
 __all__ = [
+    "ALLOWANCE_MIN_FIELD",
     "EXTRA_FIELDS",
     "FIELDS",
     "FILENAME",
@@ -631,6 +779,9 @@ __all__ = [
     "JOB_FEED",
     "KNOWN_FIELDS",
     "NO_BURN",
+    "OPTIONAL_FIELDS",
+    "REQUIRED_FIELDS",
+    "TOP_LOCKS_MAX",
     "SCHEMA",
     "STALE_AFTER_S",
     "BurnLedger",
@@ -650,6 +801,7 @@ __all__ = [
     "known_fields",
     "unearned_alpha_rao",
     "utc_seconds",
+    "without_bad_optional",
     "whole",
     "write_document",
 ]

@@ -80,7 +80,7 @@ class FeedFile:
             parsed = json.loads(raw)
             if not isinstance(parsed, dict):
                 raise ValueError("not an object")
-            doc = feed.check_document(feed.known_fields(parsed))
+            doc = feed.check_document(feed.without_bad_optional(feed.known_fields(parsed)))
             written_at = feed.utc_seconds(doc["written_at_utc"])
         except (ValueError, TypeError, RecursionError) as e:
             return self._refuse(f"not a valid feed ({type(e).__name__})")

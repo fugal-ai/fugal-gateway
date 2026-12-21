@@ -1178,6 +1178,19 @@ def context_object(catalog: Catalog, product: Any) -> dict[str, Any]:
 FEED_OUTAGE_GRACE_S = 600.0  # a route out for longer than this is shown as it is
 
 
+def with_allowance(
+    models: Sequence[dict[str, Any]], allowance: Mapping[str, Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """Each feed row with its ``allowance`` (``handlers.answer.allowance_coverage``:
+    ``{"covered": bool, "why": code}``), last in the row. A row the map does not name is
+    left as it is. Nothing per route, per miner or per price is added."""
+    out = []
+    for m in models:
+        flag = allowance.get(m.get("id"))
+        out.append(m if flag is None else {**m, "allowance": dict(flag)})
+    return out
+
+
 def smooth_feed(
     live: Sequence[dict[str, Any]],
     healthy: Sequence[dict[str, Any]],

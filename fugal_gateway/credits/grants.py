@@ -273,6 +273,12 @@ class DayRecord:
     owners: Mapping[str, str] = field(default_factory=dict)
     taken_at: int = 0
     late_s: int = 0
+    # Every PUBLIC wallet's lock pointed at the owner hotkey at the snapshot, above zero
+    # (2026-12-21, for the public feed's ``top_locks``): from the chain read alone
+    # (``SubnetLockState.owner_locks`` less ``excluded_coldkeys``), never from the wallet
+    # links. Kept OUT of ``to_json`` and stored in its own table (``credits.lockstore``), so
+    # a build before it still reads every record. None: a record without it (an older one).
+    public_locks: Mapping[str, int] | None = field(default=None, compare=False)
 
     def covers(self, block: int) -> bool:
         """Whether ``block`` falls in this record's UTC day, estimated from the snapshot's
@@ -298,6 +304,7 @@ class DayRecord:
 
     def to_json(self) -> str:
         d = asdict(self)
+        del d["public_locks"]  # its own table: the record's text stays what it was
         d["day"] = self.day.isoformat()
         d["excluded_coldkeys"] = list(self.excluded_coldkeys)
         d["locks"] = dict(sorted(self.locks.items()))
@@ -307,6 +314,7 @@ class DayRecord:
     @classmethod
     def from_json(cls, text: str) -> DayRecord:
         d = json.loads(text)
+        d.pop("public_locks", None)
         d["day"] = date.fromisoformat(d["day"])
         d["excluded_coldkeys"] = tuple(d["excluded_coldkeys"])
         d["locks"] = {str(k): int(v) for k, v in d["locks"].items()}
@@ -375,7 +383,20 @@ def build_day_record(
         owners=dict(sorted((owners or {}).items())),
         taken_at=taken_at,
         late_s=max(0, taken_at - midnight(day)),
+        public_locks=public_locks_of(state, excluded),
     )
+
+
+def public_locks_of(state: SubnetLockState, excluded: Iterable[str]) -> dict[str, int]:
+    """Every coldkey whose lock points at the owner hotkey, with its amount above zero, less
+    the excluded wallets (Fugal Labs' own and the subnet owner): public chain data, read at
+    the snapshot's block. Built from the chain read only; the wallet links play no part."""
+    out = set(excluded)
+    return {
+        ck: _nonneg(v, "lock")
+        for ck, v in sorted(state.owner_locks.items())
+        if ck not in out and v > 0
+    }
 
 
 def midnight(day: date) -> int:

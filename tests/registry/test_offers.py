@@ -161,10 +161,15 @@ def test_each_ineligibility_reason(world, model, workers, reason):
 
 def test_reason_details_name_the_worker_or_provider_problem(world):
     st = evaluate(
-        post(None, 500, T0), world.catalog, [view(active=False, reason="attestation_failed:x")]
+        post(None, 500, T0),
+        world.catalog,
+        [view(active=False, reason="attestation_failed:x")],
+        POLICY,
     )
     assert st.detail == "attestation_failed:x"
-    st = evaluate(post(None, 500, T0), world.catalog, [view(healthy=False, why="saturated")])
+    st = evaluate(
+        post(None, 500, T0), world.catalog, [view(healthy=False, why="saturated")], POLICY
+    )
     assert st.detail == "saturated"
 
 
@@ -177,7 +182,7 @@ def test_withdrawn_and_waiting_offers_are_not_served(world):
 
 def test_another_hotkeys_worker_does_not_make_an_offer_eligible(world):
     other = WorkerView("wk_b", TestMiner(seed=2).address, True, "", view().providers)
-    st = evaluate(post(None, 500, T0), world.catalog, [other])
+    st = evaluate(post(None, 500, T0), world.catalog, [other], POLICY)
     assert st.reason is OfferReason.NO_SLOT
 
 

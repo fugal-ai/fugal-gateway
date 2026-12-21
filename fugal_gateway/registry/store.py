@@ -208,6 +208,9 @@ class ProviderRow:
     # {"state", "checked_at"[, "models"]}); None when not given.
     target: Mapping[str, Any] | None = None
     logging: Mapping[str, Any] | None = None
+    # The upstream model the provider's last capability check asked for ('' before the
+    # first check, or one recorded by a build before 2026-12-21).
+    check_model: str = ""
 
 
 @dataclass(frozen=True)
@@ -658,6 +661,8 @@ class RegistryStore:
     _ADDITIVE = (
         ("worker_providers", "target", "TEXT"),
         ("worker_providers", "logging", "TEXT"),
+        # 2026-12-21: the upstream model the provider check last asked for (miner status).
+        ("worker_providers", "check_model", "TEXT NOT NULL DEFAULT ''"),
         ("workers", "cut_streak", "INTEGER NOT NULL DEFAULT 0"),
         ("workers", "acct_count", "INTEGER NOT NULL DEFAULT 0"),
         ("workers", "acct_window_start", "INTEGER NOT NULL DEFAULT 0"),
@@ -986,18 +991,29 @@ CREATE TABLE IF NOT EXISTS relay_attestations (
         fail_streak: int,
         ok: bool,
         now: int,
+        model: str = "",
     ) -> bool:
         """A capability check's verdict, applied only if the worker still holds the keys
-        the check was made against (see ``record_attestation``). Returns whether it was."""
+        the check was made against (see ``record_attestation``). Returns whether it was.
+        ``model``: the upstream model the check asked for, shown in the miner's status."""
         col = "rel_ok" if ok else "rel_fail"
         with self._txn() as c:
             if not self._keys_match(c, worker_id, td_pubkey, tls_spki_sha256):
                 return False
             c.execute(
                 "UPDATE worker_providers SET cap_state = ?, cap_reason = ?, ok_streak = ?, "
-                "fail_streak = ?, checked_at = ?, next_slot = next_slot + 1 "
+                "fail_streak = ?, checked_at = ?, next_slot = next_slot + 1, check_model = ? "
                 "WHERE worker_id = ? AND provider = ?",
-                (state, reason[:200], ok_streak, fail_streak, now, worker_id, provider),
+                (
+                    state,
+                    reason[:200],
+                    ok_streak,
+                    fail_streak,
+                    now,
+                    model[:200],
+                    worker_id,
+                    provider,
+                ),
             )
             c.execute(f"UPDATE workers SET {col} = {col} + 1 WHERE worker_id = ?", (worker_id,))
         return True
@@ -1231,6 +1247,7 @@ def _provider(r: sqlite3.Row) -> ProviderRow:
         next_slot=r["next_slot"],
         target=_json_or_none(r["target"]) if "target" in r.keys() else None,
         logging=_json_or_none(r["logging"]) if "logging" in r.keys() else None,
+        check_model=(r["check_model"] or "") if "check_model" in r.keys() else "",
     )
 
 

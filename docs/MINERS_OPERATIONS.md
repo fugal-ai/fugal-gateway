@@ -413,7 +413,27 @@ journal's `anomalies`. This happens only on a billing timeout or a crash mid-set
 
 **Each offered model is checked on its own** (2026-11-29). An offer is eligible only
 once its model passed its own check through the relay (the provider's check, which asks
-the cheapest offered model, counts for that model). A model the account cannot use (a 404
+the cheapest offered model, counts for that model). Since 2026-12-21 one dead model no
+longer holds a whole provider back: the provider check skips a model the price refresh
+last found missing from the supplier's own model list (`FUGAL_GATEWAY_PRICES`, the routes
+`/health` reports as "does not list"), unless every offered model is in that state; and
+after a check fails for a reason about the model (`probes.MODEL_FAULTS`: a plain upstream
+404/400/410/422/5xx, `model_not_listed`, `model_not_available_to_account`,
+`model_mismatch`, `model_not_in_target`, `model_not_public`), the next provider check asks
+the next-cheapest offered model whose own last check did not fail that way; when all did
+(after a provider-wide outage they all do), the one checked longest ago, so the checks go
+round the offered models. When the provider becomes healthy again, every model whose row
+shows a failure is checked once at once, and a model that just failed for a reason about
+itself is checked again every 10 minutes until it has failed 3 times (then every 6 hours):
+a dead model's offer goes out in about 70 minutes. When the last 3 different models all
+failed with the same plain status (400, 422, 5xx) and none passes, the offer hint says the
+provider or the relay looks down, or every model offered through it is gone (only rows of
+products still offered count); a model's hint says "withdraw this offer" only while
+another model through the same provider passes. Key, credit, logging, slot, saturation, transport and TLS failures do
+not rotate. Still one request per check, and the provider still needs its passes in a row
+on real requests; the dead model's offer stays out (`model_check_failing`, its hint names
+the upstream model). The miner's status shows, per provider, `check_model`: the upstream
+model its last provider check asked for. A model the account cannot use (a 404
 `model_not_found`, a "does not have access" refusal) takes only that offer out, shown to
 the miner as "Your provider account does not have access to this model" and on the
 `fugal-gateway board` as "miner offer not served". A provider with no balance (402, OpenAI

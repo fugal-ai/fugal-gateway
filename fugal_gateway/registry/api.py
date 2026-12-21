@@ -77,6 +77,7 @@ import hashlib
 import ipaddress
 import json
 import logging
+import os
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -124,7 +125,7 @@ from .offers import (
     evaluate,
     upstream_model_for,
 )
-from .probes import PLAIN_REASONS, ProbeConfig, ProbePlan, Prober, ProbeReport
+from .probes import PLAIN_REASONS, ProbeConfig, ProbePlan, Prober, ProbeReport, is_model_fault
 from .store import (
     ATTEST_FAILED,
     ATTEST_OK,
@@ -423,10 +424,15 @@ class Registry:
         probe_plan: ProbePlan | None = None,
         clock: Callable[[], float] = time.time,
         resolver: Resolver | None = None,
+        prices_path: str = "",
     ) -> None:
         """``resolver`` resolves a relay's name at registration (default: the system's);
-        tests pass a fake so nothing is looked up for real."""
+        tests pass a fake so nothing is looked up for real. ``prices_path``: the price
+        refresh's state file (``FUGAL_GATEWAY_PRICES``), read to keep a model its supplier
+        no longer lists out of the provider check (``_probe_model``); "" for none."""
         self.store = store
+        self.prices_path = prices_path
+        self._unlisted_cache: tuple[int, frozenset[str]] | None = None
         self.resolver = resolver
         self.chain = chain
         self.verifier = verifier
@@ -915,10 +921,17 @@ class Registry:
     def _views(self, miner: MinerRow, now: int) -> list[tuple[WorkerRow, WorkerView, str]]:
         """Each of the miner's workers as (row, eligibility view, state)."""
         out = []
+        offered = {
+            (o.provider, o.model) for o in self.store.offers(miner.hotkey) if o.withdrawn_at is None
+        }
         for w in self.store.workers(miner.hotkey):
             state, reason = self.worker_state(w, miner, now)
+            checks = self.store.model_checks(w.worker_id)
+            # For the hints only: the rows of products still offered (a withdrawn offer's
+            # old row must not say a provider is passing).
+            live = {k: r for k, r in checks.items() if k in offered}
             providers = {
-                p.provider: self._provider_view(p) for p in self.store.providers(w.worker_id)
+                p.provider: self._provider_view(p, live) for p in self.store.providers(w.worker_id)
             }
             view = WorkerView(
                 worker_id=w.worker_id,
@@ -931,9 +944,9 @@ class Registry:
                         slots=(),
                         healthy=row["state"] == HEALTHY,
                         reason=row["reason"] or row["state"],
-                        hint=PLAIN_REASONS.get(row["reason"], ""),
+                        hint=self._model_hint(key, row, live),
                     )
-                    for key, row in self.store.model_checks(w.worker_id).items()
+                    for key, row in checks.items()
                 }
                 if self.prober.config.capability_enabled
                 else None,
@@ -941,7 +954,64 @@ class Registry:
             out.append((w, view, state))
         return out
 
-    def _provider_view(self, p: Any) -> ProviderView:
+    def _model_hint(
+        self,
+        key: tuple[str, str],
+        row: Mapping[str, Any],
+        checks: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
+    ) -> str:
+        """What a miner is shown for one (provider, product) model check: the plain words
+        for its reason; for a failure about the model itself (``is_model_fault``) with no
+        plain words, which upstream model failed and what to do (2026-12-21). "Withdraw"
+        only while another model through the same provider passes: when none does, the
+        provider or the relay is more likely down than this model gone."""
+        reason = row["reason"]
+        if reason in PLAIN_REASONS:
+            return PLAIN_REASONS[reason]
+        if row["state"] == HEALTHY or not is_model_fault(reason):
+            return ""
+        provider, product = key
+        upstream = upstream_model_for(
+            self.catalog, provider, product, self.offer_policy.upstream_models
+        )
+        others_pass = any(
+            k[0] == provider and k != key and _passing(r) for k, r in (checks or {}).items()
+        )
+        name = upstream or product
+        head = f"The check of model {name} through provider {provider} failed ({reason})."
+        if others_pass:
+            return (
+                f"{head} Your other models through this provider pass. If your provider no "
+                "longer serves this model, withdraw this offer."
+            )
+        return (
+            f"{head} No other model through this provider is passing either, so the "
+            "provider or your relay may be down; the gateway keeps checking by itself."
+        )
+
+    def _provider_down_hint(
+        self, p: Any, checks: Mapping[tuple[str, str], Mapping[str, Any]]
+    ) -> str:
+        """For a provider whose check fails with a generic status (``GENERIC_FAULTS``): when
+        the last different models checked through it all failed with that same status and
+        none passes, the provider or the relay looks down, not one model (2026-12-21)."""
+        if p.cap_reason not in GENERIC_FAULTS:
+            return ""
+        rows = [r for k, r in checks.items() if k[0] == p.provider]
+        if len(rows) < 2 or any(_passing(r) for r in rows):
+            return ""
+        same = [r for r in rows if r["fail_streak"] > 0 and r["reason"] == p.cap_reason]
+        if len(same) < min(DOWN_MODELS, len(rows)):
+            return ""
+        return (
+            f"The last {len(same)} different models checked through this provider all failed "
+            f"the same way ({p.cap_reason}): the provider or your relay looks down, or every "
+            "model you offer through it is gone. The gateway keeps checking by itself."
+        )
+
+    def _provider_view(
+        self, p: Any, checks: Mapping[tuple[str, str], Mapping[str, Any]] | None = None
+    ) -> ProviderView:
         """A provider as eligibility sees it. One that is not healthy yet but has failed
         no check since its last success is still proving itself: its detail and hint say
         so, with how many checks it needs and how far apart they run."""
@@ -952,7 +1022,8 @@ class Registry:
                 healthy=healthy,
                 reason=p.cap_reason or p.cap_state,
                 # The plain words for a reason the miner can act on (no balance, ...).
-                hint=PLAIN_REASONS.get(p.cap_reason, ""),
+                hint=PLAIN_REASONS.get(p.cap_reason, "")
+                or (self._provider_down_hint(p, checks or {}) if not healthy else ""),
             )
         cfg = self.prober.config
         need, every = cfg.restore_threshold, cfg.proving_interval_s
@@ -1039,6 +1110,7 @@ class Registry:
         workers = []
         for w, view, state in pairs:
             reason = view.reason
+            asked = {p.provider: p.check_model for p in self.store.providers(w.worker_id)}
             workers.append(
                 {
                     "worker_id": w.worker_id,
@@ -1063,6 +1135,10 @@ class Registry:
                             "provider": name,
                             "slots": list(pv.slots),
                             "state": HEALTHY if pv.healthy else pv.reason,
+                            # The upstream model the provider's last capability check
+                            # asked for (2026-12-21: "http_503" alone did not say which
+                            # model the provider refused); null before the first check.
+                            "check_model": asked.get(name) or None,
                         }
                         for name, pv in sorted(view.providers.items())
                     ],
@@ -1138,10 +1214,19 @@ class Registry:
             out.append((product.id, upstream, probe_spec(product.capabilities)))
         return out
 
-    def _probe_model(self, hotkey: str, provider: str) -> str | None:
-        """The upstream model a capability check asks for: the cheapest product the miner
-        offers through that provider."""
-        best: tuple[int, int, str] | None = None
+    def _probe_model(self, hotkey: str, provider: str) -> list[str]:
+        """The upstream models a capability check may ask for, in order: the products the
+        miner offers through that provider, cheapest first (retail output, then input
+        price, then id). A product whose catalog route at that provider the price refresh
+        last found missing from the supplier's own model list (``pricefeed.SOURCE_UNLISTED``)
+        is left out, unless every offered product is in that state (then the list is as
+        before): a model the supplier stopped serving must not hold the whole provider
+        back (2026-12-21). Its offer still gets its own model check. The prober takes the
+        first one that has not just failed for a reason about the model
+        (``Prober._choose_model``)."""
+        unlisted = self._source_unlisted()
+        ranked: list[tuple[bool, int, int, str]] = []
+        seen: set[str] = set()
         for o in self.store.offers(hotkey):
             if o.provider != provider or o.withdrawn_at is not None:
                 continue
@@ -1149,16 +1234,49 @@ class Registry:
                 product = self.catalog.product(o.model)
             except UnknownProduct:
                 continue
-            if product.retail is None:
+            if product.retail is None or product.id in seen:
                 continue
-            key = (product.retail.out_pico, product.retail.in_pico, product.id)
-            if best is None or key < best:
-                best = key
-        if best is None:
-            return None
-        return upstream_model_for(
-            self.catalog, provider, best[2], self.offer_policy.upstream_models
-        )
+            seen.add(product.id)
+            gone = any(
+                r.route_id in unlisted
+                for r in self.catalog.routes
+                if r.product_id == product.id and r.supplier_id == provider
+            )
+            ranked.append((gone, product.retail.out_pico, product.retail.in_pico, product.id))
+        if not all(gone for gone, *_ in ranked):
+            ranked = [r for r in ranked if not r[0]]
+        out: list[str] = []
+        for _gone, _out, _in, pid in sorted(ranked):
+            upstream = upstream_model_for(
+                self.catalog, provider, pid, self.offer_policy.upstream_models
+            )
+            if upstream is not None and upstream not in out:
+                out.append(upstream)
+        return out
+
+    def _source_unlisted(self) -> frozenset[str]:
+        """The catalog routes the price refresh's state file (``prices_path``) records as
+        not listed by their supplier's price source. Read from the local file only when it
+        changed; empty when there is no file or it cannot be read (then the order is the
+        plain price order, as before)."""
+        path = self.prices_path
+        if not path:
+            return frozenset()
+        from fugal_gateway import pricefeed
+
+        try:
+            stamp = os.stat(path).st_mtime_ns
+        except OSError:
+            return frozenset()
+        if self._unlisted_cache is not None and self._unlisted_cache[0] == stamp:
+            return self._unlisted_cache[1]
+        try:
+            ids = pricefeed.unlisted_route_ids(pricefeed.read_state(path))
+        except (pricefeed.PriceSourceError, OSError):
+            log.warning("registry: the price state file cannot be read; probe order by price")
+            ids = frozenset()
+        self._unlisted_cache = (stamp, ids)
+        return ids
 
     # ------------------------------------------------------------------ timers
 
@@ -1538,6 +1656,17 @@ def registry_routes(registry: Registry) -> list[Route]:
         Route("/registry/v1/miners/{hotkey}", guarded(get_miner, *status), methods=["GET"]),
         Route("/registry/v1/terms", guarded(get_terms, *status), methods=["GET"]),
     ]
+
+
+# Generic statuses a whole provider (or a relay) can answer for every model (2026-12-21
+# review): an outage, a relay's own error, a bad-key 400 from some makers.
+GENERIC_FAULTS = frozenset({"http_400", "http_422", "http_500", "http_502", "http_503", "http_504"})
+DOWN_MODELS = 3  # this many different models failing the same way: the provider looks down
+
+
+def _passing(row: Mapping[str, Any]) -> bool:
+    """A model check row whose latest check passed."""
+    return row["fail_streak"] == 0 and (row["state"] == HEALTHY or row["ok_streak"] > 0)
 
 
 def _duration(seconds: int) -> str:

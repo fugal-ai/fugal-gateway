@@ -366,6 +366,13 @@ def evaluate(
         # (2026-12-15, docs/VENICE_E2EE.md): a relay would see the prompt in clear.
         return OfferStatus(offer, OfferReason.NOT_OFFERABLE)
     price = miner_price(product, offer.discount_bp)
+    upstream = upstream_model_for(catalog, offer.provider, product.id, policy.upstream_models)
+    if upstream is None:
+        # Before the worker checks (2026-12-21): no model id at this provider is a property
+        # of the offer, not of a worker. Checked after them, such an offer showed
+        # ``model_check_failing`` "model check pending" forever (a model with no id is never
+        # checked), which hid the real reason from the miner.
+        return OfferStatus(offer, OfferReason.NO_UPSTREAM_MODEL, price=price)
 
     mine = [w for w in workers if w.hotkey == offer.hotkey]
     with_slot = [w for w in mine if w.providers.get(offer.provider, _NO_PROVIDER).slots]
@@ -406,9 +413,6 @@ def evaluate(
             hint_text=view.hint if view is not None else "",
         )
     serving = checked
-    upstream = upstream_model_for(catalog, offer.provider, product.id, policy.upstream_models)
-    if upstream is None:
-        return OfferStatus(offer, OfferReason.NO_UPSTREAM_MODEL, price=price)
     routes = tuple(
         OfferRoute(
             route_id=route_id_for(w.worker_id, offer.provider, product.id),

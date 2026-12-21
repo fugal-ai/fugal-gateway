@@ -35,7 +35,7 @@ import asyncio
 import dataclasses
 import json
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -164,6 +164,41 @@ def model_access_denied(status: int, body: Any) -> bool:
     if code == "model_not_found" or "does not have access" in message:
         return True
     return status == 404 and isinstance(body, dict) and isinstance(body.get("error"), dict)
+
+
+# Failures that are about the MODEL a capability check asked for, not about the miner's
+# key, account, relay or network (2026-12-21: SayGM stopped serving the cheapest offered
+# model, answered 503, and the provider check asked for that model forever, holding back
+# every offer through the provider). After one of these, the next provider check asks the
+# miner's next-cheapest offered model instead (``Prober._choose_model``). The provider
+# still has to pass a real request; the model's own offer stays out until its own check
+# passes. A plain upstream 5xx is counted: the relay passes the provider's status through,
+# and when the whole provider is down every model fails the same way, so nothing passes
+# and nothing more is spent (one request per check either way). NOT counted, because
+# another model cannot fix them: the node key, the provider key (401), credit, logging,
+# slots, saturation (429), transport, TLS pin, an unreadable answer, missing usage.
+MODEL_FAULTS = frozenset(
+    {
+        P_MODEL_NOT_LISTED,
+        P_MODEL_ACCESS,
+        P_MODEL_MISMATCH,
+        "model_not_in_target",
+        "model_not_public",
+        "http_400",
+        "http_404",
+        "http_410",
+        "http_422",
+        "http_500",
+        "http_502",
+        "http_503",
+        "http_504",
+    }
+)
+
+
+def is_model_fault(reason: str) -> bool:
+    """Whether a failed check's reason is about the model asked for (``MODEL_FAULTS``)."""
+    return reason in MODEL_FAULTS
 
 
 def reason_for_status(status: int, body: Any = None) -> str:
@@ -571,9 +606,12 @@ async def _call(
 class Prober:
     """Runs the checks that are due and records the results in the store.
 
-    ``pick_model(hotkey, provider)`` names the upstream model the one-token request asks
-    for (one of the miner's own offered models), or None when the miner offers nothing
-    usable for that provider, in which case no paid check is made.
+    ``pick_model(hotkey, provider)`` names the upstream models the one-token request may ask
+    for, in order of preference (the miner's own offered models, cheapest first; a bare
+    string is one model), or nothing when the miner offers nothing usable for that
+    provider, in which case no paid check is made. The check asks for the first one whose
+    own last check on this worker did not fail for a reason about the model
+    (``MODEL_FAULTS``); when every one did, the first (``_choose_model``).
 
     ``admit(worker)`` says whether the worker's miner may serve at all (invited, current
     terms, registered on the subnet). A worker that is not admitted is not probed, so no
@@ -585,7 +623,7 @@ class Prober:
         store: RegistryStore,
         http: RelayHttp,
         *,
-        pick_model: Callable[[str, str], str | None],
+        pick_model: Callable[[str, str], Sequence[str] | str | None],
         admit: Callable[[WorkerRow], bool] | None = None,
         config: ProbeConfig | None = None,
         plan: ProbePlan | None = None,
@@ -737,10 +775,11 @@ class Prober:
                 )
         if not health_ok:
             return
+        recovered: set[str] = set()  # providers that became healthy in this round
         for p in self.store.providers(worker.worker_id):
             if not self._capability_due(p, now):
                 continue
-            model = self._pick_model(worker.hotkey, p.provider)
+            model = self._choose_model(worker, p.provider)
             if model is None:
                 continue
             slot = p.slots[p.next_slot % len(p.slots)]
@@ -765,9 +804,12 @@ class Prober:
                 fail_streak=fails,
                 ok=out.ok,
                 now=now,
+                model=model,
             )
             report.capability_checks += 1
             self._record_model(worker, p.provider, model, out, now)
+            if state == HEALTHY and p.cap_state != HEALTHY:
+                recovered.add(p.provider)
             if state != p.cap_state:
                 report.changes.append((worker.worker_id, p.provider, state, out.reason))
                 log.info(
@@ -779,7 +821,45 @@ class Prober:
                     out.reason,
                 )
         for p in self.store.providers(worker.worker_id):
-            await self._check_models(worker, secret, p, now, report)
+            await self._check_models(
+                worker, secret, p, now, report, recheck=p.provider in recovered
+            )
+
+    def _choose_model(self, worker: WorkerRow, provider: str) -> str | None:
+        """The upstream model the provider check asks for: the first of ``pick_model``'s
+        list whose own last check on this worker did not fail for a reason about the model
+        (``is_model_fault``); when every one did, the one whose own row was checked longest
+        ago (round robin), so a provider whose models all fail still never passes, and one
+        that comes back after an outage finds a model that answers. One model per check:
+        rotating never adds a request. A model left out comes back by itself once its own check
+        (``_check_models``, run while the provider passes) passes again."""
+        picked = self._pick_model(worker.hotkey, provider)
+        if picked is None:
+            return None
+        ranked = [picked] if isinstance(picked, str) else list(picked)
+        if not ranked:
+            return None
+        if len(ranked) == 1 or self._offered is None:
+            return ranked[0]
+        checks = self.store.model_checks(worker.worker_id)
+        faulty: set[str] = set()
+        last: dict[str, int] = {}  # upstream -> when its own row was last checked
+        for product, upstream, _spec in self._offered(worker.hotkey, provider):
+            row = checks.get((provider, product))
+            if row is None:
+                continue
+            last[upstream] = max(last.get(upstream, 0), int(row["checked_at"]))
+            if row["fail_streak"] > 0 and is_model_fault(row["reason"]):
+                faulty.add(upstream)
+        healthy_first = next((m for m in ranked if m not in faulty), None)
+        if healthy_first is not None:
+            return healthy_first
+        # Every candidate failed for a reason about the model (after a provider-wide outage
+        # they all do): ask the one checked longest ago, cheapest first on a tie, so the
+        # checks go round the offered models one request at a time. Asking the cheapest
+        # for ever would never find out that the others answer again (review, 2026-12-21).
+        order = {m: i for i, m in enumerate(ranked)}
+        return min(ranked, key=lambda m: (last.get(m, 0), order[m]))
 
     def _probe_for(self, hotkey: str, provider: str, model: str) -> Mapping[str, Any] | None:
         for _product, upstream, spec in self._offered(hotkey, provider) if self._offered else ():
@@ -818,22 +898,40 @@ class Prober:
     def _model_due(self, row: Mapping[str, Any] | None, now: int) -> bool:
         if row is None:
             return True
-        settled = row["state"] == HEALTHY or row["fail_streak"] >= self.config.fail_threshold
+        fails = row["fail_streak"]
+        settled = row["state"] == HEALTHY or fails >= self.config.fail_threshold
+        if 0 < fails < self.config.fail_threshold and is_model_fault(row["reason"]):
+            # A model that just failed for a reason about itself is checked again at the
+            # proving interval until it settles (2026-12-21): a healthy model that died used
+            # to wait 6 hours per check, so its offer stayed eligible about 13 hours.
+            settled = False
         every = self.config.model_interval_s if settled else self.config.proving_interval_s
         return now - int(row["checked_at"]) >= every
 
     async def _check_models(
-        self, worker: WorkerRow, secret: NodeSecret, p: ProviderRow, now: int, report: ProbeReport
+        self,
+        worker: WorkerRow,
+        secret: NodeSecret,
+        p: ProviderRow,
+        now: int,
+        report: ProbeReport,
+        *,
+        recheck: bool = False,
     ) -> None:
         """Each offered (provider, model) of a worker whose provider passes: its own check,
         with the model's own probe spec. A model the account cannot use fails here with a
-        plain reason, and only that model's offer is out."""
+        plain reason, and only that model's offer is out. ``recheck``: the provider has
+        just become healthy again, so every model whose row shows a failure is checked now
+        (once each): failures recorded while the provider was down (an outage, during
+        which the provider check went round every model) would otherwise keep a live
+        model's offer out until its next settled check, up to 6 hours later."""
         if self._offered is None or p.cap_state != HEALTHY or not p.slots:
             return
         checks = self.store.model_checks(worker.worker_id)
         for product, upstream, spec in self._offered(worker.hotkey, p.provider):
             row = checks.get((p.provider, product))
-            if not self._model_due(row, now):
+            stale_fail = recheck and row is not None and row["fail_streak"] > 0
+            if not stale_fail and not self._model_due(row, now):
                 continue
             slot = p.slots[p.next_slot % len(p.slots)]
             out = await self.check_capability(

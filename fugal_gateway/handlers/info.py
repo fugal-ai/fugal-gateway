@@ -1269,6 +1269,22 @@ async def prices(gw: Any, request: Request) -> Response:
                 # above its sample threshold, absent otherwise).
                 models = [_with_uptime(m, uptime) for m in models]
                 body["models"] = models
+            # Per model, whether the lock allowance covers it now (2026-12-21, additive):
+            # only while the stake allowance is on, else the feed is exactly as before.
+            from fugal_gateway.handlers.answer import allowance_coverage
+
+            try:
+                allowance = allowance_coverage(gw)
+            except Exception as e:  # never the whole feed for this one field; never str(e)
+                # Left out of EVERY row, which the site reads as the allowance off: say so.
+                log.error(
+                    "price feed: the allowance flag failed (%s); left out of every row",
+                    type(e).__name__,
+                )
+                allowance = None
+            if allowance is not None:
+                models = price_board.with_allowance(models, allowance)
+                body["models"] = models
             if watch is not None:
                 # Each gateway-side supplier's public state (label, ok/degraded/out, last
                 # check), from its balance and from the feed as shown.

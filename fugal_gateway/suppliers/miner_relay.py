@@ -638,6 +638,24 @@ class MinerRelaySupplier:
             return view.routes
         return tuple(r for r in view.routes if r.miner_hotkey not in capped)
 
+    def offered_routes(self) -> Sequence[SupplierRoute]:
+        """The routes this relay offers by price and switches, without the moment
+        (2026-12-21, for ``/v1/prices`` ``allowance``): ``routes`` less nothing a request a
+        second later could find different. A hotkey the new-miner ramp closed for the
+        epoch stays out (it serves nothing until the next epoch); a hotkey only at its cap
+        on calls in flight does not (a call ending frees it). The pool switches are left to
+        the caller (``handlers.answer.drop_closed_miners`` applies the payer's own), so
+        with both closed the routes are listed here and dropped there."""
+        view = self._current()
+        if view is None:
+            return ()
+        if not view.ramped:
+            return view.routes
+        closed = {h for h, r in view.ramped.items() if not r.get("open", True)}
+        if not closed:
+            return view.routes
+        return tuple(r for r in view.routes if r.miner_hotkey not in closed)
+
     def pool_switches(self) -> tuple[bool, bool] | None:
         """The lockers' set-aside as the current snapshot gives it (tokenomics v8,
         2026-12-19): ``(lockers_open, buyers_open)``. A version 4 snapshot carries one gate:

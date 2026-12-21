@@ -30,6 +30,14 @@ Catalogue `production-2026-12-19a` (`tools/catalog_2026_12_19_saygm_writes.py`, 
 gives the SayGM rows of the eight OpenAI models SayGM lists with a single cache-write rate
 (gpt-5.6 and gpt-6.x) that rate on the base tier; the 13a step had read only SayGM's
 5-minute write key, so those rows billed a write at the input rate below 272k tokens.
+Catalogue `production-2026-12-21a` (`tools/catalog_2026_12_21.py`, from 19a) removes the
+SayGM routes of `anthropic/claude-haiku-5.5`, `claude-sonnet-5.5`, `claude-fable-5.2` and
+`claude-sonnet-4.6`: SayGM's public list (read 2026-12-19 and 2026-12-21) no longer has
+their upstream ids, and a miner's SayGM provider check on `claude-haiku-5-5` got 503 in
+production. Their SayGM entries leave `deploy/miner-model-ids.production.json` too, so a
+miner cannot offer them through SayGM. The products stay on sale through Venice (and
+OpenRouter zero-retention where listed); their public price is now Venice's, at the
+official price.
 The sections below still describe every supplier the gateway can drive.
 
 ## 1. Supplier classes and the two modes

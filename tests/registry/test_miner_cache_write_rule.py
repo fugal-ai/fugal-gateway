@@ -62,7 +62,12 @@ from fugal_gateway.registry.store import RegistryStore
 from fugal_gateway.selection.select import REFERENCE_USAGE, expected_charge_pico
 
 ROOT = pathlib.Path(__file__).parents[2]
-PRODUCTION = (ROOT / "deploy" / "catalog.production.json").read_text()
+# Catalogue 19a, the catalogue this rule was measured on. Since 21a SayGM no longer serves
+# Claude Sonnet 5.5, so Fugal's cheapest route for it, and the guard's threshold, moved
+# (tests/deploy/test_catalogue_2026_12_21.py has the 21a figures).
+PRODUCTION = (
+    ROOT / "tests" / "fixtures" / "deploy" / "catalog.production-2026-12-19a.json"
+).read_text()
 CAT = parse_catalog_text(PRODUCTION)
 SONNET = "anthropic/claude-sonnet-5.5"
 ERGO = "amazon/ergo-1.0"

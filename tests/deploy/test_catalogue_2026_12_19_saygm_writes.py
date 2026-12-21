@@ -26,7 +26,8 @@ from fugal_gateway.contracts.types import CostSource, SupplierClass, SupplierRou
 from tools import catalog_2026_12_19_saygm_writes as STEP
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-CATALOG_PATH = ROOT / "deploy" / "catalog.production.json"
+# 19a as shipped (production since 21a is the next step: tools/catalog_2026_12_21.py).
+CATALOG_PATH = ROOT / "tests" / "fixtures" / "deploy" / "catalog.production-2026-12-19a.json"
 BEFORE = ROOT / "tests" / "fixtures" / "deploy" / "catalog.production-2026-12-15d.json"
 PRICES = ROOT / "tests" / "fixtures" / "prices"
 SAYGM = json.loads((PRICES / "saygm_models_2026-12-13_subset.json").read_text())["data"]

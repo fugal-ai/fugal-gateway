@@ -536,7 +536,9 @@ def test_a_miner_route_gets_each_providers_exact_model_id():
         ("venice", "google/gemini-3.1-pro-preview"): "gemini-3-1-pro-preview",
         ("venice", "x-ai/grok-4.7"): "grok-4-7",
         ("venice", "x-ai/grok-4.3"): "grok-4-3",
-        ("saygm", "anthropic/claude-fable-5.2"): "claude-fable-5-2",
+        ("saygm", "anthropic/claude-opus-5.5"): "claude-opus-5-5",
+        # Since 21a SayGM no longer lists claude-fable-5-2: no SayGM id (not offerable).
+        ("saygm", "anthropic/claude-fable-5.2"): None,
         ("saygm", "openai/gpt-6.1-terra"): "gpt-6.1-terra",
         ("openrouter", "google/gemini-4-hydrogen"): "google/gemini-4-hydrogen",
         ("openrouter", "anthropic/claude-sonnet-5.5"): "anthropic/claude-sonnet-5.5",
@@ -686,4 +688,5 @@ def test_the_cached_rates_match_saygms_published_retail():
             )
             assert lc.rates.cache_write_pico == lw, pid
         checked += 1
-    assert checked >= 8
+    # 7 since 21a: claude-haiku-5.5's SayGM id is gone (SayGM no longer lists it).
+    assert checked >= 7

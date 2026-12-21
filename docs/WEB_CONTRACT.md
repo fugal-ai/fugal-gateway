@@ -514,6 +514,29 @@ Added 2026-12-02 (additive; a site that reads only `direct` / `best` needs no ch
   model and whether it was answered), off the request path; the feed reads the cached
   result. Aggregates per model only: no account, key, supplier, route, cost or
   per-supplier failure is in it, and the public `/health` keys are unchanged.
+- `allowance` (added 2026-12-21, additive; per model, every row including `fugal/auto`,
+  present only while the stake allowance is on, `FUGAL_GATEWAY_STAKE_ALLOWANCE=1`; with it
+  off no row has the field and the feed is byte for byte what it was):
+  `"allowance": {"covered": true, "why": "covered"}`. `covered`: a request naming this
+  model, paid from a lock allowance, would be admitted to a subnet miner right now by price
+  and switches. The gateway decides it with the code the answer path uses
+  (`handlers.answer.allowance_cover`: the cheapest-route guard over the catalog's routes
+  with the price book's rows, the lockers' pool switch, the per-miner price check), so the
+  site needs no rule of its own (fugal-web's `allowance-models.ts` guesses can go,
+  long-context models included). `why`, one stable code: `covered`; `not_a_named_model`
+  (`fugal/auto`: the allowance never pays a router pick); `no_fugal_route` (Fugal sells the
+  model through no non-miner route); `no_priced_fugal_route` (Fugal's routes for it report
+  their cost after the call, so there is no posted price to be below: the OpenRouter-only
+  models); `no_miner` (no miner offers it); `lockers_pool_closed` (miners offer it but the
+  lockers' share of this epoch is used; card buyers may still see a miner in `suppliers`);
+  `miner_not_cheaper` (no miner offering it is strictly below Fugal's own price on every
+  token class and prompt length). Stable on purpose: a miner only at its new-miner ramp cap
+  on calls in flight still counts (it frees up when a call ends), a circuit cooling down is
+  not looked at, a miner the ramp closed for the epoch does not count. Not per account: the
+  allowance left, the minutes before 00:00 UTC and an API key's supplier list (a key whose
+  list leaves out independent operators never uses the allowance) are checked per request.
+  No miner, route, price or floor is in it. Same 60 s cache as the rest of the feed; it
+  reads nothing the feed did not already read (no chain or database read).
 
 The answer endpoints accept any `model` value, as the old server did (it ignored the
 field): the site sends none, and clients such as Claude Code and the SDKs send their own
@@ -1722,6 +1745,27 @@ The share fields are fractions from 0 to 1 in the same form, rounded down.
 | `written_at_utc` | ISO-8601 UTC | when control wrote the file (every 30 s while it runs) |
 | `schema` | text | `fugal.tokenomics.live/1` |
 | `netuid` | integer | 70 |
+| `top_locks` | list, OPTIONAL (2026-12-21) | the largest public locks of the day record (`as_of_block`): `[{"coldkey": "<SS58>", "locked_alpha": "<whole alpha, 9 decimals>"}, ...]`, largest first, then by address; at most 50; only amounts above 0. Every coldkey whose lock points at `owner_hotkey` at that block, from the chain read alone, less Fugal Labs' own wallets and the subnet owner (exactly the wallets `public_alpha_locked` leaves out), so the amounts sum to at most `public_alpha_locked` (to exactly it when `lockers_count` is 50 or less). A wallet linked to a Fugal account and one that is not are listed alike: the feed never says which are linked. No dollar value, no allowance, no account |
+| `lockers_count` | integer, OPTIONAL (2026-12-21) | how many public wallets lock above 0 that day (may exceed 50) |
+
+| `allowance_min_locked_alpha` | whole alpha, OPTIONAL (2026-12-21) | the smallest total a user's linked wallets must have locked to `owner_hotkey` to be granted the day's allowance: the day record's minimum (`FUGAL_STAKE_MIN_ALPHA` as the grant job recorded it at `as_of_block`, so this page and the day's grant never disagree), at least 0.000000001. Counted over the user's linked wallets that are not Fugal Labs' own, at the snapshot block. Present only while the grant job is on (`FUGAL_GATEWAY_STAKE_GRANTS`). Reaching it is necessary, not a promise of a non-zero grant: a grant is the user's share of the day's pool rounded down to a micro-dollar, so a very small lock can still round to nothing |
+
+**A wallet linked to more than one account is granted nothing** (existing rule, grant job:
+`credits/stake.py` `_links_by_user`, `credits/grants.py` `DayRecord.owners`): such a coldkey
+is left out of every account's total for the day, for all of the accounts it is linked to,
+until it is linked to one account only. The database is meant to refuse a second link
+already (`_links_by_user`'s own note), so this is the grant job's safeguard; the site should
+still say it where a user links a wallet ("a wallet counts for one account only").
+
+`top_locks` and `lockers_count` come together or not at all: absent when the day record was
+made before the gateway kept every lock (the day of the release, and any older day shown
+with `day_is_current` false); absent on a day whose public locks would sum to more than
+`public_alpha` (`public_alpha_locked` is capped at it; the gateway leaves the two out and
+logs it rather than publish figures that disagree); and absent when they fail the
+gateway's own check (left out with a log line; every other field is still served). The
+site shows nothing for them then, never an error.
+Optional fields like these are added under the same `schema` name (`fugal.tokenomics.live/1`):
+a reader drops keys it does not know, and every field it knows keeps its meaning.
 
 The sum in `alpha_burned_unearned_total` covers only `burned_since_epoch` to
 `burned_through_epoch`, less the unreadable and uncounted epochs; it is never an all-time

@@ -142,7 +142,8 @@ def test_the_document_has_exactly_the_site_fields_with_their_types():
     assert doc["unearned_alpha_fate"] == "burn"
     assert doc["burned_epochs_unreadable"] == 0
     assert list(doc) == [k for k in doc if k in F.KNOWN_FIELDS]
-    assert set(doc) == set(F.KNOWN_FIELDS)
+    # Every field but the grant minimum, which needs grants_on (test_feed_allowance_min.py).
+    assert set(doc) == set(F.KNOWN_FIELDS) - {F.ALLOWANCE_MIN_FIELD}
     assert doc["buyers_pool_usage_u"] is None and doc["demand_fee_share"] is None
     assert doc["alpha_burned_unearned_total"] == "0.000000000"
     assert doc["burned_since_epoch"] is None and doc["burned_epochs_counted"] == 0
@@ -250,7 +251,7 @@ def test_check_document_refuses_a_wrong_type(change):
 
 def test_check_document_refuses_a_missing_field():
     doc = F.build_document(day_record(), tao(), NO_BURN, written_at=NOW)
-    for f in F.KNOWN_FIELDS:
+    for f in F.REQUIRED_FIELDS:  # an optional field missing is not refused (its own tests)
         with pytest.raises(ValueError):
             F.check_document({k: v for k, v in doc.items() if k != f})
 

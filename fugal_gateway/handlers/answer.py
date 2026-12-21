@@ -456,6 +456,80 @@ def allowance_miner_routes(
     return [r for r in routes if r.cls is SupplierClass.MINER and guard.admits(r)]
 
 
+# ``GET /v1/prices`` per model ``allowance`` (2026-12-21, additive; docs/WEB_CONTRACT.md):
+# whether a request naming the model, paid from a lock allowance, would be admitted to a
+# miner route now, by price and switches. ``why`` when it would not, in the order the
+# answer path decides (``miners_only_rail``):
+ALLOWANCE_COVERED = "covered"
+ALLOWANCE_NOT_NAMED = "not_a_named_model"  # fugal/auto: the allowance never pays a pick
+ALLOWANCE_NO_FUGAL_ROUTE = "no_fugal_route"  # check A: no non-miner catalog route
+ALLOWANCE_NO_PRICED_ROUTE = "no_priced_fugal_route"  # check A: none with a posted price
+ALLOWANCE_NO_MINER = SKIP_NO_MINER  # no miner offers the model
+ALLOWANCE_LOCKERS_CLOSED = "lockers_pool_closed"  # the lockers' switch is closed
+ALLOWANCE_MINER_NOT_CHEAPER = "miner_not_cheaper"  # check B: no miner below on every rate
+
+
+def allowance_cover(
+    gw: Any, product: Any, miner_routes: Sequence[SupplierRoute]
+) -> tuple[bool, str]:
+    """``(covered, why)`` for one product: what the answer path decides for a stake-tier
+    request naming it, from the same functions in the same order (``cheapest_route_guard``,
+    ``drop_closed_miners(..., PAYER_LOCKERS)``, ``allowance_miner_routes``). ``miner_routes``
+    are the miner routes offered for it by price and switches (``allowance_coverage``).
+    Per account the answer path also checks the allowance left, the midnight window and the
+    key's supplier list; those are not the model's."""
+    if getattr(product, "kind", None) is ProductKind.AUTO or product.id in AUTO_ALIASES:
+        return False, ALLOWANCE_NOT_NAMED
+    guard = cheapest_route_guard(gw, product)
+    if not guard.has_fugal_route:
+        return False, ALLOWANCE_NO_PRICED_ROUTE if guard.unpriced_routes else (
+            ALLOWANCE_NO_FUGAL_ROUTE
+        )
+    miners = [r for r in miner_routes if r.cls is SupplierClass.MINER]
+    if not miners:
+        return False, ALLOWANCE_NO_MINER
+    open_ = drop_closed_miners(gw, miners, PAYER_LOCKERS)
+    if not open_:
+        return False, ALLOWANCE_LOCKERS_CLOSED
+    if not allowance_miner_routes(open_, readings=None, guard=guard):
+        return False, ALLOWANCE_MINER_NOT_CHEAPER
+    return True, ALLOWANCE_COVERED
+
+
+def allowance_coverage(gw: Any) -> dict[str, dict[str, Any]] | None:
+    """``/v1/prices`` ``allowance`` for every catalog product: ``{"covered": bool, "why":
+    code}``; None while the stake allowance is off (the feed then has no such field).
+
+    The miner routes are each miner relay's ``offered_routes`` (``routes`` for a supplier
+    without one): a miner only at its ramp cap on calls in flight still counts, so the flag
+    says what price and switches allow and does not flicker with each call; a circuit
+    cooling down is not looked at either (the request path fails over within the miners
+    the allowance may pay). Reads only what serving already holds in memory: the catalog,
+    the price book, the snapshot; no chain or database read."""
+    credits = getattr(gw, "credits", None)
+    stake = getattr(getattr(credits, "config", None), "stake", None)
+    if not getattr(stake, "enabled", False):
+        return None
+    by_product: dict[str, list[SupplierRoute]] = {}
+    for supplier in (getattr(gw, "suppliers", {}) or {}).values():
+        if getattr(supplier, "cls", None) is not SupplierClass.MINER:
+            continue
+        listing = getattr(supplier, "offered_routes", None)
+        try:
+            routes = listing() if callable(listing) else supplier.routes()
+        except Exception:  # noqa: BLE001 - a supplier that cannot list offers nothing
+            log.error("allowance flag: a miner supplier could not list its routes")
+            continue
+        for r in routes:
+            if isinstance(r, SupplierRoute) and r.cls is SupplierClass.MINER:
+                by_product.setdefault(r.product_id, []).append(r)
+    out: dict[str, dict[str, Any]] = {}
+    for pid, product in gw.catalog.products.items():
+        covered, why = allowance_cover(gw, product, by_product.get(pid, ()))
+        out[pid] = {"covered": covered, "why": why}
+    return out
+
+
 def hotkey_miner_routes(routes: Sequence[SupplierRoute]) -> list[SupplierRoute]:
     """The routes a hotkey-signed (gamma-funded) request may use: subnet miner routes
     only. Gamma was burned on chain, so it must never be turned into dollars paid to a
