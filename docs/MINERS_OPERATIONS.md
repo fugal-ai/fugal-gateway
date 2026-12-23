@@ -476,8 +476,9 @@ from its **credited answers**, and the tier caps how much of the traffic it may 
     credit when the request was admitted (`purchased_ever`; not one funded only by the
     starter credit);
   - the whole bill collected, and at least **$0.0005**;
-  - billed at no more than **50% below** the catalogue's retail rates for the row's tokens
-    (a deeper discount earns no credit);
+  - at any price (2026-12-23: until then an answer billed more than 50% below the
+    catalogue's retail rates earned no credit; that limit is removed, and since the count
+    is taken over the whole history, earlier answers of that kind count from then on);
   - each **buying account** credits one hotkey at most **20** answers, ever, and each
     **ledger epoch** at most **40**.
 
@@ -485,8 +486,9 @@ from its **credited answers**, and the tier caps how much of the traffic it may 
   served before this rule start at the part of their history that meets it). Health and
   capability checks never count. So a tier at N credited answers needs at least N/20
   distinct paying accounts and N/40 epochs of service.
-- **Reliability credit.** A served row billed more than 50% below retail adds nothing to the
-  worker's served count (`rel_ok`, section 6); a failed one still counts as failed.
+- **Reliability credit.** A row counts as served or failed by the "served" rule of
+  section 6 alone, at any price (2026-12-23; rows counted before that date are not
+  counted again).
 - **A tier** (`FUGAL_GATEWAY_MINER_RAMP_TIERS`) caps two things for the hotkey: its
   requests **in flight** at once in the serving process, and the **buyer dollars
   collected** on its answers since the last ledger epoch closed (the pool gate's window,

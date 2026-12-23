@@ -341,7 +341,8 @@ def test_the_journal_credits_only_paid_answers(tmp_path):
             ("r5", "buyer4", 5_000, 1, {"purchased_ever": 0}),  # starter credit only
             ("r6", "buyer5", 5_000, 1, {"pay_tier": "stake"}),  # a stake allowance
             ("r7", "buyer6", 5_000, 1, {"bill_micro": 6_000}),  # not fully collected
-            # Billed 40% of retail (a 60% discount): not credited.
+            # Billed 40% of retail (a 60% discount): credited like any other (2026-12-23;
+            # until then a discount deeper than 50% earned no credit).
             ("r8", "buyer7", 5_000, 1, {"retail_out_pico": 12_500_000_000}),
             ("r9", "buyer8", 5_000, 1, {"retail_in_pico": None}),  # no retail rates
         ]
@@ -394,28 +395,6 @@ def test_the_journal_credits_only_paid_answers(tmp_path):
                 f"INSERT INTO requests ({names}) VALUES ({', '.join('?' for _ in vals)})",
                 tuple(vals.values()),
             )
-        assert j.miner_answers_by_hotkey(("x",)) == {"HK": 3}
+        assert j.miner_answers_by_hotkey(("x",)) == {"HK": 4}
     finally:
         j.close()
-
-
-def test_deep_discount_is_judged_on_retail_value():
-    from fugal_gateway.registry.ramp import deep_discount
-
-    row = {
-        "input_tokens": 1_000,
-        "cached_tokens": 400,
-        "output_tokens": 100,
-        "retail_in_pico": 1_000_000,
-        "retail_cached_in_pico": 100_000,
-        "retail_out_pico": 4_000_000,
-    }
-    # Retail: 600 x 1e6 + 400 x 1e5 + 100 x 4e6 = 1.04e9 pico.
-    assert not deep_discount({**row, "bill_pico": 1_040_000_000})
-    assert not deep_discount({**row, "bill_pico": 520_000_000})  # exactly 50% off
-    assert deep_discount({**row, "bill_pico": 519_999_999})
-    # No cached rate: cache reads at the input rate (retail 1.4e9).
-    assert deep_discount({**row, "retail_cached_in_pico": None, "bill_pico": 600_000_000})
-    # Nothing to judge by: not a discount.
-    assert not deep_discount({**row, "retail_in_pico": None, "bill_pico": 1})
-    assert not deep_discount({**row, "bill_pico": None})

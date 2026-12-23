@@ -105,8 +105,10 @@ def serve(
     earn_pico: int = 1_000_000,
     tokens: tuple[int, int] = (100, 20),
     state: str = "settled",
+    retail: PriceRow | None = None,
 ) -> str:
-    """Drive a real journal row for a miner request to ``state`` by legal transitions."""
+    """Drive a real journal row for a miner request to ``state`` by legal transitions.
+    ``retail``: the official rates recorded on the row at open (none by default)."""
     rid = str(ULID())
     route = SupplierRoute(
         route_id=f"miner:{worker}:{provider}:{product}",
@@ -131,6 +133,7 @@ def serve(
             product_id=product,
             route=route,
             pay_tier=PayTier.PAID,
+            retail=retail,
         )
     )
     if state == "abandoned":

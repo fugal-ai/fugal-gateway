@@ -13,6 +13,7 @@ from fugal_gateway import cli, control
 from fugal_gateway.chain import substrate
 from fugal_gateway.chain.reader import FINNEY_GENESIS
 from fugal_gateway.config import ConfigError, MinerConfig
+from fugal_gateway.contracts.money import PriceRow
 from fugal_gateway.finalizer import FakeEpochClock
 from fugal_gateway.finalizer.publish import LocalDirPublisher, PublishError
 from fugal_gateway.ledger import SqliteJournal
@@ -127,18 +128,21 @@ def test_each_finished_row_is_counted_once_per_worker(parts):
     assert feedback.window == 7
 
 
-def test_a_deep_discount_earns_no_reliability_credit_but_its_failure_counts(parts, monkeypatch):
+def test_a_deep_discount_counts_like_any_other_answer(parts):
+    """2026-12-23: the price of an answer no longer decides whether it counts. Until then a
+    served row billed more than 50% below retail added nothing to the worker's served count."""
     journal, store, workers, path = parts
-    serve(journal, hotkey=ALICE, worker=workers["w1"])
-    serve(journal, hotkey=ALICE, worker=workers["w1"], state="abandoned")
-    monkeypatch.setattr(control, "deep_discount", lambda row: True)
+    # Official rates of $1,000 a million tokens: the 120 tokens are worth 120,000,000,000
+    # picodollars at retail and are billed 1,000,000, a discount of more than 99.99%.
+    dear = PriceRow(in_pico=1_000_000_000, out_pico=1_000_000_000)
+    rid = serve(journal, hotkey=ALICE, worker=workers["w1"], retail=dear)
+    serve(journal, hotkey=ALICE, worker=workers["w1"], state="abandoned", retail=dear)
+    (row,) = [r for r in journal.unassigned_miner_rows() if r["request_id"] == rid]
+    assert row["retail_in_pico"] == 1_000_000_000 and row["bill_pico"] == 1_000_000
     feedback = control.ServedFeedback(journal, store, path)
     assert feedback.run_once() == 2
-    assert tallies(store, workers["w1"]) == (0, 1)
-    monkeypatch.setattr(control, "deep_discount", lambda row: False)
-    serve(journal, hotkey=ALICE, worker=workers["w1"])
-    assert feedback.run_once() == 1
     assert tallies(store, workers["w1"]) == (1, 1)
+    assert not hasattr(control, "deep_discount")
 
 
 def test_a_restart_counts_nothing_twice(parts):

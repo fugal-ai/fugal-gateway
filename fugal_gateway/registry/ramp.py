@@ -9,9 +9,9 @@ worker, its HOTKEY's tier (a hotkey running eight workers is one new miner, not 
                rows in the journal that served the buyer (the reliability tally's "served"
                rule, never a health or capability check) and that a paying customer paid
                for (``CREDITED_ANSWER_SQL``: the paid tier, an account that has bought
-               credit, the bill fully collected and at least ``RAMP_MIN_COLLECTED_MICRO``,
-               priced at no more than ``DEEP_DISCOUNT_BP`` below the catalogue's retail
-               rates), over the journal's whole history, with each buying account
+               credit, the bill fully collected and at least ``RAMP_MIN_COLLECTED_MICRO``;
+               at any price, since 2026-12-23), over the journal's whole history, with each
+               buying account
                credited at most ``RAMP_PER_BUYER`` answers and each ledger epoch at most
                ``RAMP_PER_EPOCH``. So the default top tier (250) needs at least 13
                distinct paying accounts and 7 epochs (about 8.5 hours) of service.
@@ -58,51 +58,25 @@ MAX_TIERS = 16
 RAMP_MIN_COLLECTED_MICRO = 500  # $0.0005 collected from the buyer on that answer
 RAMP_PER_BUYER = 20  # answers one buying account can credit to one hotkey, ever
 RAMP_PER_EPOCH = 40  # answers one ledger epoch can credit to one hotkey
-# A row billed more than this far below the catalogue's retail rates for its tokens is a
-# deep discount: it earns no ramp credit and no reliability credit (control.ServedFeedback).
-DEEP_DISCOUNT_BP = 5_000  # 50%
-
-# SQL (over ``requests``) for "billed at most DEEP_DISCOUNT_BP below retail": the retail
-# value of the row's tokens at the rates recorded on it (cache reads at the cached rate, or
-# the input rate when the row has none). A row without retail rates is not judged a
-# discount here; CREDITED_ANSWER_SQL requires them.
-_RETAIL_PICO_SQL = (
-    "((COALESCE(input_tokens, 0) - COALESCE(cached_tokens, 0)) * retail_in_pico"
-    " + COALESCE(cached_tokens, 0) * COALESCE(retail_cached_in_pico, retail_in_pico)"
-    " + COALESCE(output_tokens, 0) * retail_out_pico)"
-)
-NOT_DEEP_DISCOUNT_SQL = (
-    f"(retail_in_pico IS NULL OR retail_out_pico IS NULL OR "
-    f"COALESCE(bill_pico, 0) * 10000 >= {_RETAIL_PICO_SQL} * {10_000 - DEEP_DISCOUNT_BP})"
-)
 # A row a paying customer paid for: the paid tier (not the free tier or a stake
 # allowance), an account that had bought credit when it was admitted (not only the
-# starter credit), the whole bill collected and at least the minimum, and not a deep
-# discount. One parameter: RAMP_MIN_COLLECTED_MICRO.
+# starter credit), the whole bill collected and at least the minimum. One parameter:
+# RAMP_MIN_COLLECTED_MICRO.
+#
+# The price does not matter (2026-12-23). Until then a row billed more than 50% below the
+# catalogue's retail rates earned no ramp credit and no reliability credit. That stopped
+# nothing the other conditions do not already stop (a miner that buys from itself still
+# pays its upstream in full, and the buyer caps bound what one account can credit at any
+# price), and it penalised a miner for undercutting an upstream that itself sells near half
+# of retail. The count is taken over the journal's whole history on every read, so rows
+# from before this change that were billed more than 50% below retail count from the first
+# read after it: a hotkey that served such rows can move up a tier at once. The retail
+# rates must still be recorded on the row, as before (every priced miner row has them).
 CREDITED_ANSWER_SQL = (
     "pay_tier = 'paid' AND purchased_ever = 1 "
     "AND collected_micro IS NOT NULL AND collected_micro = bill_micro AND collected_micro >= ? "
-    "AND retail_in_pico IS NOT NULL AND retail_out_pico IS NOT NULL "
-    f"AND {NOT_DEEP_DISCOUNT_SQL}"
+    "AND retail_in_pico IS NOT NULL AND retail_out_pico IS NOT NULL"
 )
-
-
-def deep_discount(row: Mapping[str, Any]) -> bool:
-    """Whether a journal row was billed more than ``DEEP_DISCOUNT_BP`` below the retail
-    value of its tokens (the Python form of ``NOT_DEEP_DISCOUNT_SQL``). Integer arithmetic
-    only; a row without retail rates or a bill is not judged one."""
-    rin, rout, bill = row.get("retail_in_pico"), row.get("retail_out_pico"), row.get("bill_pico")
-    if rin is None or rout is None or bill is None:
-        return False
-    tin, tout = int(row.get("input_tokens") or 0), int(row.get("output_tokens") or 0)
-    cached = int(row.get("cached_tokens") or 0)
-    rcached = row.get("retail_cached_in_pico")
-    retail = (
-        (tin - cached) * int(rin)
-        + cached * int(rin if rcached is None else rcached)
-        + tout * int(rout)
-    )
-    return int(bill) * 10_000 < retail * (10_000 - DEEP_DISCOUNT_BP)
 
 
 def credited_answers(
@@ -289,13 +263,11 @@ def collected_by_hotkey(rows: Sequence[Mapping[str, Any]]) -> dict[str, int]:
 
 __all__ = [
     "CREDITED_ANSWER_SQL",
-    "DEEP_DISCOUNT_BP",
     "DEFAULT_TIERS",
     "Ramp",
     "RampConfigError",
     "RampTier",
     "collected_by_hotkey",
     "credited_answers",
-    "deep_discount",
     "parse_tiers",
 ]

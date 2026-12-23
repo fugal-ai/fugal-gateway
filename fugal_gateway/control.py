@@ -168,7 +168,7 @@ from fugal_gateway.registry import (
     supply_switch,
 )
 from fugal_gateway.registry.netcheck import Resolver
-from fugal_gateway.registry.ramp import Ramp, deep_discount
+from fugal_gateway.registry.ramp import Ramp
 from fugal_gateway.registry.snapshot import write_snapshot
 from fugal_gateway.registry.store import (
     ACCOUNTING_SHARE_BP,
@@ -820,11 +820,7 @@ class ServedFeedback:
             kinds = self._anomaly_kinds([r["request_id"] for r in new])
             for start in range(0, len(new), self._batch):
                 for r in new[start : start + self._batch]:
-                    outcome = served_outcome(r)
-                    if outcome is True and deep_discount(r):
-                        # Billed far below retail: no reliability credit (registry/ramp.py
-                        # DEEP_DISCOUNT_BP). A failure still counts as one.
-                        outcome = None
+                    outcome = served_outcome(r)  # at any price (registry/ramp.py, 2026-12-23)
                     worker = r.get("worker_id")
                     if outcome is None or not isinstance(worker, str) or not worker:
                         self.neither += 1
