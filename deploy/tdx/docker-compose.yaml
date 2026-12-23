@@ -5,13 +5,16 @@
 # Every byte here, these comments included, is part of what a reader checks. A release
 # freezes it (deploy/tdx/freeze.sh); never edit a frozen copy.
 #
-# STATUS: RELEASE gateway-tdx-v2026.12.21a, production on api.fugalai.com (blue/green, state
+# STATUS: RELEASE gateway-tdx-v2026.12.23a, production on api.fugalai.com (blue/green, state
 # handed over from the previous release). The images are PUBLIC (Artifact Registry repo
 # fugal-public in fugal-tdx-test; pull by digest) and are built from the public
 # fugal-ai/fugal-gateway and fugal-ai/fugal-core commits named below and in pins.json; the
 # pinned router head is the one file set not in git (deploy/tdx/README.md, "Rebuild and
 # compare"). Release history: deploy/tdx/release-notes/ and the frozen composes beside this
 # file.
+# 23a (2026-12-23; images from public commit f05652c): a miner's ramp credit and
+# reliability count no longer depend on an answer's price (the limit at 50% below retail is
+# removed), and the new-miner ramp's dollar caps doubled (owner).
 # 21a (2026-12-21; images from public commit 7847514): catalog production-2026-12-21a (the four
 # SayGM routes SayGM no longer lists removed), the provider check rotates past a dead model, the
 # allowance in /v1/prices and more lock counts in the public feed, and the new-miner ramp's tiers
@@ -63,7 +66,7 @@
 # code under it changed. Rebuild them with deploy/tdx/rebuild.sh and compare.
 
 x-gateway-image: &gateway-image
-  image: us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway@sha256:778ac447e5075174ccbab976c684fd19402f8c517f1e39cbe8a1c14a398ac07e
+  image: us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway@sha256:d0e87141aa2bf8f7bf6cf4bd66d1febb360712844f408b12e06753111eae7c6d
 
 x-python: &python
   <<: *gateway-image
@@ -161,10 +164,10 @@ x-common-env: &common-env
   FUGAL_GATEWAY_MINERS_DENY_FILE: /app/src/deploy/miners/deny.txt
   # The new-miner ramp (docs/MINERS_OPERATIONS.md 6a): credited answers : requests in flight :
   # buyer dollars collected per epoch, per hotkey. Credited answers are served answers paying
-  # customers paid for (registry/ramp.py). Production tiers (owner, 2026-12-21; from 2026-12-17
-  # to 21a they were "0:2:5,20:4:20,80:8:80,250:-:-").
+  # customers paid for (registry/ramp.py), at any price. Production tiers (owner, 2026-12-23:
+  # the dollar caps doubled; 21a's were "0:16:30,20:24:60,80:32:120,250:-:-").
   FUGAL_GATEWAY_MINER_RAMP: "1"
-  FUGAL_GATEWAY_MINER_RAMP_TIERS: "0:16:30,20:24:60,80:32:120,250:-:-"
+  FUGAL_GATEWAY_MINER_RAMP_TIERS: "0:16:60,20:24:120,80:32:240,250:-:-"
   # Relay receipts version 2 (go-live item 8): OFF for the first production TD, which
   # soft-launches mechanism 1 on relay image 2 (no receipts). A later frozen compose, once
   # relay image 3 is on the approved list, sets "required" and "2.0.0", and must be live
@@ -226,7 +229,7 @@ services:
   # made in this container and kept in /var/lib/fugal/tls. Ports 80 and 443 are the only
   # public ones besides the operator-only 8444.
   tls:
-    image: us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway-tls@sha256:62341289a68f4d6531cc7a9898fc81b873de6491fab188869c43333c91be2096
+    image: us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway-tls@sha256:5e315c2c114a353f755b5c6884f604ca6196c957b5fe24a4207fcafe33aef637
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -418,10 +421,10 @@ services:
       FUGAL_ATTEST_STATE_ROOT: /var/lib/fugal
       FUGAL_ATTEST_PEERS_PUBKEY: b82774d333a616c5cf1ca523e36e931bd997b6eef9806e1179335131aac521aa
       FUGAL_ATTEST_NETWORK: finney
-      FUGAL_ATTEST_RELEASE: gateway-tdx-v2026.12.21a
-      FUGAL_ATTEST_COMMIT: 784751481ac9d7c123599160e9c847e141807f07
-      FUGAL_ATTEST_IMAGE: us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway@sha256:778ac447e5075174ccbab976c684fd19402f8c517f1e39cbe8a1c14a398ac07e
-      FUGAL_ATTEST_APP_COMPOSE_URL: https://github.com/fugal-ai/fugal-gateway/blob/gateway-tdx-v2026.12.21a/deploy/tdx/app-compose.frozen-gateway-tdx-v2026.12.21a.json
+      FUGAL_ATTEST_RELEASE: gateway-tdx-v2026.12.23a
+      FUGAL_ATTEST_COMMIT: f05652ccacc67707b064d7a21b6fec369e23c26c
+      FUGAL_ATTEST_IMAGE: us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway@sha256:d0e87141aa2bf8f7bf6cf4bd66d1febb360712844f408b12e06753111eae7c6d
+      FUGAL_ATTEST_APP_COMPOSE_URL: https://github.com/fugal-ai/fugal-gateway/blob/gateway-tdx-v2026.12.23a/deploy/tdx/app-compose.frozen-gateway-tdx-v2026.12.23a.json
 
 volumes:
   fugal:
