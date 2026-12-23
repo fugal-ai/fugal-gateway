@@ -19,6 +19,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from fugal_gateway import control
+from fugal_gateway.finalizer import FinalizerConfig
+from fugal_gateway.finalizer.promo import PromoBonus
 from fugal_gateway.registry import snapshot as snap
 from fugal_gateway.suppliers.miner_relay import MinerRelaySupplier
 from tests.registry.test_pool_gate import POOL_ND, Chain
@@ -57,13 +59,14 @@ def row(earn_nd: int, *, stake: bool, i: int = 0) -> dict:
     }
 
 
-def make(rows: list[dict], store: Store | None):
+def make(rows: list[dict], store: Store | None, bonus: PromoBonus | None = None):
     """A stand-in control with the real ``pool_state`` and ``_todays_reserve``."""
     journal = types.SimpleNamespace(unassigned_miner_rows=lambda: list(rows))
+    config = FinalizerConfig(netuid=70, bonus=bonus or PromoBonus())
     c = types.SimpleNamespace(
         chain=Chain(),
         miners=types.SimpleNamespace(netuid=70),
-        finalizer=types.SimpleNamespace(_journal=journal),
+        finalizer=types.SimpleNamespace(_journal=journal, config=config),
         _pool_cache=None,
         lock_store=store,
     )
@@ -71,8 +74,33 @@ def make(rows: list[dict], store: Store | None):
     return c
 
 
-def state(c, now=NOW) -> dict:
-    return control.MinerControl.pool_state(c, now)
+def state(c, now=NOW, epoch=None) -> dict:
+    return control.MinerControl.pool_state(c, now, epoch)
+
+
+def test_a_promo_bonus_is_all_in_the_buyers_part_and_never_in_the_lockers():
+    """finalizer/promo.py: the bonus is on requests paid with bought credit only. Buyers at
+    70% of the pool and lockers at 10%, with a 10% bonus on the buyers' requests."""
+    bought = {"purchased_ever": 1, "bill_micro": 1000, "collected_micro": 1000}
+    rows = [
+        {**row(700_000_000, stake=False, i=0), **bought},
+        {**row(100_000_000, stake=True, i=1), "purchased_ever": 1},
+    ]
+    bonus = PromoBonus(bp=1000, first_epoch=10, last_epoch=12)
+    plain = state(make(rows, Store(), bonus), epoch=20)  # the run is over
+    assert (plain["lockers_nd"], plain["buyers_nd"]) == (100_000_000, 700_000_000)
+    # 70% + max(16%, 10%) = 86%: open.
+    assert plain["buyers_open"] and plain["lockers_open"] and plain["fill_bp"] == 8_000
+    got = state(make(rows, Store(), bonus), epoch=11)
+    # The lockers' part is untouched; the buyers' grows by the bonus: 77%.
+    assert (got["lockers_nd"], got["buyers_nd"]) == (100_000_000, 770_000_000)
+    assert got["fill_bp"] == 8_700 and got["open"] and got["lockers_open"]
+    assert got["buyers_open"]  # 77% + 16% = 93%
+    # A little more from buyers and only THEIR switch closes: 79.2% + 16% = 95.2%.
+    rows[0] = {**row(720_000_000, stake=False, i=0), **bought}
+    got = state(make(rows, Store(), bonus), epoch=11)
+    assert (got["buyers_open"], got["lockers_open"], got["open"]) == (False, True, True)
+    assert state(make(rows, Store(), bonus), epoch=20)["buyers_open"]  # 72% + 16% = 88%
 
 
 # --------------------------------------------------------------------------- the rule

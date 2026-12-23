@@ -134,6 +134,7 @@ from fugal_gateway.finalizer.epoch import (
     atomic_write,
 )
 from fugal_gateway.finalizer.job import A_CONFLICT, A_DROPPED, A_RETRY
+from fugal_gateway.finalizer.promo import bonus_pico, parse_bonus
 from fugal_gateway.handlers.charge import (
     POLICY_MODEL_MISMATCH,
     POLICY_NOT_DELIVERED,
@@ -1210,12 +1211,17 @@ class MinerControl:
                 inc.provider,
                 len(inc.workers_reset),
             )
-        pool = await asyncio.to_thread(self.pool_state, now)
+        # The head's epoch is READ first (the pool gate counts the promo bonus of the open
+        # rows by it) and RECORDED as written where it always was, once the snapshot that
+        # names it is built: an early record could let the stamp gate close an epoch that
+        # no snapshot had yet moved on from.
+        epoch = await asyncio.to_thread(self.head_epoch)
+        pool = await asyncio.to_thread(self.pool_state, now, epoch)
         doc = self.registry.build_snapshot(now, pool=pool)
         if self.ramp.enabled:
             doc = await asyncio.to_thread(self._apply_ramp, doc)
-        epoch = await asyncio.to_thread(self.billing_epoch, now)
         if epoch is not None:
+            self.epoch_first_written_ms.setdefault(epoch, now * 1000)
             doc = {**doc, "epoch_index": epoch}
         if supply_switch.is_off(self.miners.supply_off_path):
             # The operator's kill switch (registry/supply_switch.py): a snapshot with no
@@ -1256,18 +1262,32 @@ class MinerControl:
         when each epoch was first written (``epoch_first_written_ms``): a call opened
         before epoch E+1 was first written may carry E, so the finalizer waits for those
         calls to finish before it closes E (``FinalizerConfig.stamp_gate``)."""
+        epoch = self.head_epoch()
+        if epoch is not None:
+            self.epoch_first_written_ms.setdefault(epoch, now * 1000)
+        return epoch
+
+    def head_epoch(self) -> int | None:
+        """The epoch of the finalized head, read only (nothing is recorded); None, logged,
+        when the chain cannot say."""
         try:
             head = self.chain.finalized_head()
-            epoch = self.finalizer._clock.epoch_index_for_block(head.block)
+            return self.finalizer._clock.epoch_index_for_block(head.block)
         except Exception as e:  # noqa: BLE001 - no epoch this time; receipts say why
             log.error("registry: the billing epoch could not be read (%s)", type(e).__name__)
             return None
-        self.epoch_first_written_ms.setdefault(epoch, now * 1000)
-        return epoch
 
-    def pool_state(self, now: int) -> dict[str, Any]:
+    def pool_state(self, now: int, epoch: int | None = None) -> dict[str, Any]:
         """How full this epoch's miner pool is (2026-12-13, owner plan M6), and the two
         switches of the lockers' set-aside (tokenomics v8, rule 3, 2026-12-19).
+
+        ``epoch`` is the epoch of the finalized head (``head_epoch``). When the ledger of
+        that epoch, or of the one before it (whose rows are still here until the finalizer
+        closes it), carries a promo bonus (``finalizer.promo``), each qualifying row is
+        counted with it, as the finalizer will pay it, so the gate still closes before the
+        pool is passed. The bonus is never on a lock-allowance request, so it is all in
+        the buyers' part: it can close the buyers' switch sooner and never touches the
+        lockers' reserve. With the epoch unknown (None) a configured bonus is counted.
 
         ``open`` / ``fill_bp`` (unchanged): the earnings miners have collected since the
         last epoch closed (``unassigned_miner_rows``, each as the finalizer will count it)
@@ -1320,9 +1340,12 @@ class MinerControl:
             # to a nanodollar as before) split into its lockers' part and the rest, each
             # part rounded down to a nanodollar: lockers + buyers == earned exactly.
             earned = lockers = 0
+            bonus_bp = self.finalizer.config.bonus.bp_for_open_rows(epoch)
             for r in self.finalizer._journal.unassigned_miner_rows():
                 lock_pico, effective_pico = payer_split_row(r)
-                eff_nd = pico_to_nano_earning(effective_pico)
+                eff_nd = pico_to_nano_earning(
+                    effective_pico + bonus_pico(r, effective_pico, bonus_bp)
+                )
                 earned += eff_nd
                 lockers += min(eff_nd, pico_to_nano_earning(lock_pico))
             reserve = self._todays_reserve(pool_nd, now) if switches else 0
@@ -1487,6 +1510,14 @@ class MinerControl:
             "conflict": [r.epoch_id for r in recent if r.status == CONFLICT],
             "dropped": [r.epoch_id for r in recent if r.status == DROPPED],
         }
+        # The promo bonus in force (finalizer/promo.py): null when none is set, so an
+        # operator with no shell can see what the ledgers of which epochs carry.
+        bonus = self.finalizer.config.bonus
+        view["promo_bonus"] = (
+            {"bp": bonus.bp, "first_epoch": bonus.first_epoch, "last_epoch": bonus.last_epoch}
+            if bonus.bp
+            else None
+        )
         if result is not None:
             view["last_tick"] = {
                 "ok": result.ok,
@@ -1747,6 +1778,7 @@ def build_miner_control(
                 netuid=miners.netuid,
                 cutoff_margin_blocks=miners.finalizer_cutoff_blocks,
                 first_epoch=miners.finalizer_first_epoch,
+                bonus=parse_bonus(miners.promo_bonus),
             ),
             journal=FeedbackJournal(journal, feedback),
             chain=chain,

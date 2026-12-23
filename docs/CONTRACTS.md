@@ -419,6 +419,16 @@ counted at the budget it is sent, never at the statistical bound. (3) Public `GE
 one journal reading shared for 1.5 s and 300 a minute per address (429 `address_per_min`);
 keys unchanged; the operator view is unchanged. No stored row, snapshot or hash changes.
 
+Change log: 2026-12-23 (owner decision and owner-approved contract edit, the owner 2026-12-23:
+a promo bonus on miner pay). Sections 4 and 8: for a stated run of epochs
+(`FUGAL_GATEWAY_MINER_PROMO_BONUS`, `<bp>:<first epoch>:<last epoch>`; off by default) the
+epoch artifact pays a qualifying request its effective earning plus `bonus_bp` of it. The
+bonus is alpha from the epoch's miner pool; no buyer pays it, so on those requests the
+artifact pays the miner more than was collected. No schema, stored row, journal rule,
+snapshot or file layout changes: the bonus is inside `earnings_ndollars`, and with the
+setting empty every artifact byte is what it was. Validators need no change (they read the
+earnings the artifact states).
+
 Change log: 2026-12-20 (owner-approved 2026-12-20, tokenomics v8 follow-up). (1) A miner
 relay strips every prompt-cache marker on every request, a router pick's included (before,
 only a named model's), so a miner's provider is never asked for a cache write. (2) Section
@@ -1513,6 +1523,29 @@ unpaid. (Since the review of ba2fb42 that reservation is the full worst case for
 request; before, for a router request without `max_tokens`, it was a statistical bound, and
 an answer past it could be partly collected and the earning scaled.)
 
+**The promo bonus** (owner decision 2026-12-23; `finalizer/promo.py`; off by default). For
+the epochs named by `FUGAL_GATEWAY_MINER_PROMO_BONUS` (`<bp>:<first epoch>:<last epoch>`,
+both included, at most 2000 bp, never without a last epoch) the epoch artifact pays a
+qualifying request `effective + floor(effective * bonus_bp / 10000)` picodollars. A run is
+at most 600 epochs. A request qualifies when an account that has bought credit paid its
+whole bill from its credit balance: the row is SETTLED on the paid tier with
+`purchased_ever` 1, no part came from a lock allowance (`stake_micro` absent or 0), and
+`collected_micro == bill_micro >= 500` ($0.0005). A request paid from a lock allowance, one
+from an account that has never bought credit, and one the buyer's credit did not cover earn
+the effective earning and no more. `purchased_ever` is about the account, not the dollars:
+once an account has bought credit, starter credit it still holds cannot be told from what
+it bought, so a request paid from it qualifies. **This is the one exception to "the
+collected amount covers the earning":** the bonus is not collected from anyone. It is paid
+in alpha from the epoch's miner pool (section 8), which is why the weights' denominator
+bounds it: with every earning carrying it, at most `bonus_bp / (10000 + bonus_bp)` of the
+pool is bonus. While the pool is not full, the bonus is alpha that would have burned; once
+it is full, it comes out of the share of earnings that carry no bonus. `miner_earn_pico`,
+the bill, the journal's `miner_earn_pico <= bill_pico` rule, the buyer's price and the tier
+caps are unchanged; the bonus exists only where an epoch's ledger is built, and in the pool
+gate's count of the rows not yet in a ledger. The lockers'/buyers' split of an epoch's
+earnings (`payer_split`, the lock records, the demand measure `u`) leaves the bonus out, so
+those two parts sum to the ledger's total less the bonus.
+
 **A reply that says it cost nothing bills nothing** (rule of 2026-11-29, settled by a real
 lookup; narrowed the same day after review). The shape: the supplier's ONLY usage frame
 reads prompt 0, completion 0, cost 0. OpenRouter's own generation record for such replies
@@ -1987,7 +2020,7 @@ Published per epoch under `inference/v1/<epoch_id>/`:
 
 | File | Content |
 |---|---|
-| `aggregated.jsonl` | one row per (miner hotkey, product, provider); rows sorted by those three keys; canonical JSON, one per line. `earnings_ndollars` sums, per request, the effective earning (section 4: scaled by what was collected; 0 for REJECTED and ABANDONED) rounded down to a nanodollar; `successful_requests` counts SETTLED and REJECTED rows, `failed_requests` ABANDONED ones |
+| `aggregated.jsonl` | one row per (miner hotkey, product, provider); rows sorted by those three keys; canonical JSON, one per line. `earnings_ndollars` sums, per request, the effective earning (section 4: scaled by what was collected; 0 for REJECTED and ABANDONED), plus the promo bonus on it in an epoch that carries one (section 4, "The promo bonus"; added before rounding), rounded down to a nanodollar; `successful_requests` counts SETTLED and REJECTED rows, `failed_requests` ABANDONED ones |
 | `epoch_summary.json` | pool inputs read at one pinned block, and totals |
 | `manifest.json` | sha256 and size of the two files above, `published_at_block`, `key_id` |
 | `manifest.sig` | base64 ed25519 signature over the exact bytes of `manifest.json` |
@@ -2007,6 +2040,13 @@ denominator = max(pool_ndollars, total_earnings_ndollars)
 w_i         = 65535 * earnings_i // denominator      (at least 1 when earnings_i > 0)
 burn        = 65535 - sum(w_i)
 ```
+
+`earnings_i` includes any promo bonus (section 4): the artifact has no separate field for
+it. An artifact of an epoch `E` carries the bonus exactly when `first epoch <= E <= last
+epoch` of the setting in force when it is built; with the receipt bundle each leaf's
+`earnings_ndollars` is the same per-request figure, so leaves still sum to their rows.
+The ledger that pays a request decides: a late epoch carried into the artifact of `E`
+(no receipt bundle) is paid with `E`'s bonus or lack of one, whatever its own epoch.
 
 Epoch identity comes from the subnet's `slicer.epoch_id_for_block`; the gateway imports it
 and never re-derives it.

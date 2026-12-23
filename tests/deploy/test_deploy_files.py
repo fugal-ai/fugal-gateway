@@ -301,6 +301,17 @@ LIST_PRICES = {
         1_250_000,
         None,
     ),
+    # Since production-2026-12-23b (tests/deploy/test_catalogue_2026_12_23.py): an
+    # obliterated model Venice hosts. NOT a maker's price: there is none, so the row is
+    # Venice's public list (the tag says so).
+    "obliteratus/deepseek-v4.1-flash-1214-obliterated": (
+        "venice-list-2026-12-23",
+        75_000,
+        300_000,
+        3_750,
+        None,
+        None,
+    ),
 }
 # How each maker caches (catalog prompt_caching): markers for Anthropic, automatic for the
 # makers whose pages say so, none recorded for the rest (no caching claimed).
@@ -308,8 +319,13 @@ EXPLICIT_CACHING = {p for p in LIST_PRICES if p.startswith("anthropic/")}
 NO_CACHING_CLAIMED = {
     p
     for p in LIST_PRICES
-    if p.startswith(("qwen/", "minimax/", "tencent/", "meta/", "mistralai/", "amazon/"))
+    if p.startswith(
+        ("qwen/", "minimax/", "tencent/", "meta/", "mistralai/", "amazon/", "obliteratus/")
+    )
 } | {"google/gemma-4-26b-a4b-it"}
+# Sold through Venice only (production-2026-12-23b): neither OpenRouter nor SayGM lists this
+# model, so a miner has no OpenRouter or SayGM id for it.
+VENICE_ONLY_2026_12_23 = {"obliteratus/deepseek-v4.1-flash-1214-obliterated"}
 
 # The products relay image 2 makes possible: not to be installed before image 2's real
 # relay test has served each one (the operator runbook).
@@ -387,6 +403,7 @@ def test_the_production_catalog_loads_with_the_lab_and_image_2_models():
         "qwen",
         "minimax",
         "amazon",
+        "obliteratus",  # production-2026-12-23b: an obliterated model Venice hosts
     }
     assert all(p.retail is not None and p.retail.in_pico > 0 for p in named)
     # Since production-2026-12-13a the site resells Venice (priced from its list) and SayGM
@@ -419,7 +436,8 @@ def test_every_list_price_is_the_one_its_source_gives():
     for pid, (tag, pin, pout, cached, write, write_1h) in LIST_PRICES.items():
         if pid in OFF_SALE:
             continue
-        # Retail is the maker's row on every rate (never above the official price).
+        # Retail is the maker's row on every rate (never above the official price); for
+        # the obliterated model, which has no maker price, Venice's list.
         r = named[pid].retail
         assert (r.row_id, r.in_pico, r.out_pico) == (f"retail/{pid}/{tag}", pin, pout), pid
         assert (r.cached_in_pico, r.cache_write_pico, r.cache_write_1h_pico) == (
@@ -565,7 +583,10 @@ def test_a_miner_route_gets_each_providers_exact_model_id():
     assert not VENICE_MINER_ONLY & {
         r.product_id for r in catalog.routes if r.supplier_id == "venice"
     }
-    assert set(doc["openrouter"]) == set(catalog.products) - {AUTO_PRODUCT_ID} - e2ee
+    assert set(doc["openrouter"]) == (
+        set(catalog.products) - {AUTO_PRODUCT_ID} - e2ee - VENICE_ONLY_2026_12_23
+    )
+    assert not VENICE_ONLY_2026_12_23 & set(doc["saygm"])
     assert all(pid == model for pid, model in doc["openrouter"].items())
 
 

@@ -111,6 +111,7 @@ the credit features) and, by `control`, `FUGAL_GATEWAY_REGISTRY_HOST`,
 | `FUGAL_GATEWAY_MINERS_DENY_FILE` | none | Control: hotkeys never served and never invited, open entry or not, invited or not (section 5b). `deploy/miners/deny.txt`'s format: one SS58 hotkey per line, `#` comments; a line that is not a hotkey stops `control` from starting. Read at start: in the sealed gateway the file is baked into the image, so a change is a release; the operator's `suspend` is the ban that needs none. |
 | `FUGAL_GATEWAY_MINER_RAMP` | `0` | Control: `1` turns the new-miner ramp on (section 6a): a hotkey that has served little gets a capped share of miner traffic, which grows with its successful answers. Off: no cap, as before. |
 | `FUGAL_GATEWAY_MINER_RAMP_TIERS` | `0:2:5,20:4:20,80:8:80,250:-:-` | Control: the ramp's tiers, comma-separated `successes:concurrent:dollars` (dollars collected per epoch), `-` for no cap. The first tier starts at 0; successes increase; no cap may shrink. A bad list stops `control` from starting. |
+| `FUGAL_GATEWAY_MINER_PROMO_BONUS` | none | Control: a promo bonus on miner pay (section 6b), `<bp>:<first epoch>:<last epoch>`, both epochs included, at most `2000` bp. Example: `1000:27400:27679` pays 10% more in the ledgers of epochs 27400 to 27679. Empty: no bonus. A value that does not parse stops `control`. |
 | `FUGAL_GATEWAY_OFFER_INCREASE_DELAY_S` | `86400` | How long a miner's price increase waits before it applies. |
 | `FUGAL_GATEWAY_MINER_MODEL_IDS` | none | JSON file `{provider: {product id: model id}}`: the exact model id a provider uses for a product, when the catalog has no route of that supplier for it. A relay request carries only such an id (from this file, a catalog route of that supplier, or, for the product's own maker, the product id without its prefix). An offer for a provider with none is shown to the miner as `no_catalog_model_id_for_provider` and serves nothing. |
 | `FUGAL_GATEWAY_NETUID` | `70` | The subnet. |
@@ -410,6 +411,8 @@ billing's first answer for a request is lost and a replay is needed, the gateway
 the balance right after that charge (a replay reports the current one), so that request is
 recorded as collecting nothing and pays the miner nothing; `/health` counts it under the
 journal's `anomalies`. This happens only on a billing timeout or a crash mid-settlement.
+During a promo bonus run (section 6b) a qualifying request is in the ledger at more than
+its earning.
 
 **Each offered model is checked on its own** (2026-11-29). An offer is eligible only
 once its model passed its own check through the relay (the provider's check, which asks
@@ -518,6 +521,61 @@ from its **credited answers**, and the tier caps how much of the traffic it may 
   `hotkeys_by_tier`, `closed_for_epoch`), and the serving `/health` `miners.ramp` block
   (`hotkeys`, `capped_now`, `closed_for_epoch`). Counts only, never a hotkey.
 
+## 6b. The promo bonus on miner pay (`FUGAL_GATEWAY_MINER_PROMO_BONUS`)
+
+Owner decision 2026-12-23; off by default, so a release without the setting pays exactly as
+before. Rule and wording of record: docs/CONTRACTS.md section 4, "The promo bonus".
+
+- **What it does.** In the ledgers of the epochs the setting names, a qualifying request
+  earns its miner the stated share more than its effective earning. At `1000` a request
+  that earned $1.00 is in the ledger at $1.10.
+- **Who pays.** Nobody's dollars. A miner is paid in alpha from the epoch's miner pool. While
+  the pool is not full, the bonus is alpha that would have burned. Once the pool is full it
+  comes out of the share of the earnings that carry no bonus. On a bonus request the ledger
+  pays the miner more than the buyer paid Fugal.
+- **Which requests qualify.** An account that has bought credit paid the whole bill from its
+  credit balance, and the bill was at least $0.0005. Not: a request paid from a lock
+  allowance, one from an account that has never bought credit, or one the buyer's credit did
+  not cover. Once an account has bought credit, starter credit it still holds counts: the
+  two cannot be told apart. These are the same row conditions the ramp uses (6a); the
+  ramp's per-buyer and per-epoch caps do not apply here.
+- **The cap.** None of its own is needed: a miner's pay is already bounded by the pool, so
+  at most `bp / (10000 + bp)` of the pool can be bonus (about 9% at `1000`). The pool gate
+  counts the bonus, so miner supply still closes at 95% of the pool.
+- **It ends itself.** The setting has no form without a last epoch, and a run is at most
+  600 epochs (30 days). To end it sooner, ship the setting empty or with an earlier last
+  epoch; a ledger already published is never rebuilt.
+- **Late epochs.** The ledger that pays a request decides. With the receipt bundle off, a
+  late epoch is carried into a later ledger and takes that ledger's bonus: the last epoch
+  of a run, if late, is paid without it; an epoch from just before the run, if carried into
+  the run's first ledger, is paid with it.
+- **The lockers'/buyers' split leaves it out.** `payer_split`, the lock records and the
+  demand measure count what buyers and lockers paid for, so during a run they sum to the
+  ledger total less the bonus. The demand fee, if on, reads slightly low.
+- **Choosing the epochs.** Use the ledger's `epoch_index` (`finalizer.last_published` in
+  the control `/health`, and `epoch_index` in each `epoch_summary.json`). Set the first epoch to one
+  that has not started when the release goes live, so every ledger of the run is built by
+  the release that carries the setting.
+- **What does not change.** The buyer's price, the bill, the journal row, the tier caps
+  (6a, which count collected dollars), the lock-allowance split and the buy-and-burn
+  (`tools/burn_miner_revenue.py`, which works from dollars collected).
+- **Validators and the site.** Validators read the earnings the ledger states and need no
+  release. The public ledger has no separate field for the bonus: the setting is a line of
+  the measured compose file, which is where anyone can read it.
+- **Before the setting is switched on,** two public texts state the earning rule with no
+  bonus and must be brought in line, or they are false for the length of the run: the
+  site's ledger page ("Dollars served ... counted only on what buyers paid", `fugal-web`
+  `src/pages/ledger.astro`) and the public miner guide ("You earn only on what the gateway
+  collected", `fugal-subnet` `docs/INFERENCE_MINING.md`).
+- **The miner terms are not changed for a bonus** (owner, 2026-12-23: "whatever is
+  standard"). Section 5 of the terms states what a served request earns; a bonus is paid on
+  top of that, for a stated run, and is announced with its epochs. It takes nothing from a
+  miner that the terms give. A new terms version stops every worker until its miner
+  registers again (section 5, "Changing the terms"), which is too high a price for a
+  promotion. When the terms next change for another reason, add one sentence: the operator
+  may add a time-limited bonus to the earning, announced with its epochs, and a bonus
+  promises nothing beyond its stated run.
+
 ## 7. The ledger signing key
 
 Validators accept an epoch's ledger only if `manifest.sig` verifies against the public key
@@ -602,6 +660,7 @@ applies to it.
 | `finalizer.last_tick` | The last tick: `ok`, the finalized `head_block` it saw, `error`, and `actions`, a list of `[epoch, action]` with action `closed`, `published`, `already_published`, `late`, `retry`, `conflict` or `dropped`. |
 | `finalizer.epochs_recorded` | How many epochs the state directory has a record of. |
 | `finalizer.last_closed`, `last_published` | Epoch indexes. In steady state both move forward once per epoch (72 minutes on mainnet). |
+| `finalizer.promo_bonus` | The promo bonus in force (section 6b): `bp`, `first_epoch`, `last_epoch`; `null` when none is set. |
 | `finalizer.open` | Epochs closed but not yet published or declared late. Normally empty or one. |
 | `finalizer.late_waiting` | Late epochs whose earnings are waiting to be carried. Section 9. |
 | `finalizer.conflict`, `dropped` | Epochs in conflict, or given up, among the newest 24. Section 9. |

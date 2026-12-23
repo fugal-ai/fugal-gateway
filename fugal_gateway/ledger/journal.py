@@ -823,7 +823,8 @@ def payer_split_row(row: Mapping[str, Any]) -> tuple[int, int]:
     """One miner row's (lockers' part, effective earning), in picodollars: the rule of
     ``SqliteJournal.payer_split`` for one row, also read by the pool switches
     (``control.MinerControl.pool_state``) over the open epoch's rows. The effective earning
-    is what the finalizer pays (``miner_earn_pico * min(collected, bill) // bill``; 0 for a
+    is what the finalizer pays before any promo bonus (``finalizer.promo``: paid for by
+    nobody, so in neither part) (``miner_earn_pico * min(collected, bill) // bill``; 0 for a
     row that is not SETTLED, when the row says its state); the lockers' part is
     ``min(effective, miner_earn_pico * stake_micro // bill_micro)`` (NULL ``stake_micro``:
     all of it on the stake tier, none on any other)."""
@@ -1926,7 +1927,8 @@ class SqliteJournal:
         """Settled miner earnings of one epoch (or, with None, of the open epoch: the
         finished miner rows not yet in one), split by who paid, in picodollars.
 
-        Each SETTLED miner row's effective earning (what the finalizer pays:
+        Each SETTLED miner row's effective earning (what the finalizer pays, before any
+        promo bonus, which is in neither part:
         ``miner_earn_pico * min(collected, bill) // bill``, ``finalizer.artifact``) is split
         by its ``stake_micro``: the lockers' part is ``min(effective, miner_earn_pico *
         stake_micro // bill_micro)`` (rounded down; the stake part is always collected, so

@@ -32,8 +32,9 @@ from tools import catalog_2026_12_21 as STEP
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DEPLOY = ROOT / "deploy"
 FIX = ROOT / "tests" / "fixtures"
-CATALOG_PATH = DEPLOY / "catalog.production.json"
-IDS_PATH = DEPLOY / "miner-model-ids.production.json"
+# 21a as shipped (production since 23b is the next step: tools/catalog_2026_12_23.py).
+CATALOG_PATH = FIX / "deploy" / "catalog.production-2026-12-21a.json"
+IDS_PATH = FIX / "deploy" / "miner-model-ids.production-2026-12-21a.json"
 BEFORE = FIX / "deploy" / "catalog.production-2026-12-19a.json"
 IDS_BEFORE = FIX / "deploy" / "miner-model-ids.production-2026-12-19a.json"
 SAYGM = json.loads((FIX / "prices" / "saygm_models_2026-12-21.json").read_text())["data"]

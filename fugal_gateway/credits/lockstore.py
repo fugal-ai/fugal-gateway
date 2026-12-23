@@ -72,7 +72,8 @@ class EpochRecord:
     unknown), and ``lockers_reserve_ndollars`` = floor(pool x l_num x (l_den - l_num) /
     l_den**2), 0 when L is unknown (the lockers have no allowance that day). Earnings are
     the journal's settled miner earnings of the epoch's rows, each row's effective earning
-    (what the finalizer pays) split by its ``stake_micro`` (``SqliteJournal.payer_split``),
+    (what the finalizer pays, before any promo bonus) split by its ``stake_micro``
+    (``SqliteJournal.payer_split``),
     summed in picodollars, then rounded down to nanodollars."""
 
     epoch_index: int

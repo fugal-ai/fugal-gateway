@@ -82,7 +82,7 @@ from .artifact import (
     aggregate,
     build_artifact,
     check_artifact,
-    effective_earn_pico,
+    ledger_earn_pico,
     provider_from_route_id,
 )
 from .clock import EpochClock
@@ -100,6 +100,7 @@ from .epoch import (
     StateError,
     close_epoch,
 )
+from .promo import PromoBonus
 from .publish import (
     ALREADY_PUBLISHED,
     ImmutableArtifactError,
@@ -166,6 +167,10 @@ class FinalizerConfig:
     # closing E may wait for calls that may carry E to finish (``stamp_gate``).
     stamp_wait_blocks: int = 120
     sources: Mapping[str, str] = field(default_factory=lambda: dict(DEFAULT_SOURCES))
+    # The promo bonus on miner pay and the epochs it is paid in (finalizer/promo.py,
+    # FUGAL_GATEWAY_MINER_PROMO_BONUS). The default pays none. An artifact takes the bonus
+    # of ITS epoch for every row it pays, a carried epoch's rows included.
+    bonus: PromoBonus = field(default_factory=PromoBonus)
 
     def __post_init__(self) -> None:
         for name in ("netuid", "cutoff_margin_blocks", "max_epochs_per_tick", "stamp_wait_blocks"):
@@ -182,6 +187,8 @@ class FinalizerConfig:
             raise ValueError("first_epoch must be a non-negative integer")
         if any(not isinstance(k, str) or not isinstance(v, str) for k, v in self.sources.items()):
             raise ValueError("sources maps text to text")
+        if not isinstance(self.bonus, PromoBonus):
+            raise ValueError("bonus must be a PromoBonus")
 
 
 @dataclass(frozen=True)
@@ -488,6 +495,7 @@ class EpochFinalizer:
                 epoch_id=old.epoch_id,
                 epoch_index=old.epoch_index,
                 provider_of=self._provider_of,
+                bonus_bp=self.config.bonus.bp_for(old.epoch_index),
             )
             per_miner: dict[str, int] = {}
             for r in rows:
@@ -522,11 +530,18 @@ class EpochFinalizer:
             journal_rows.extend(self._journal.epoch_rows(idx))
         receipts: Mapping[str, Mapping[str, Any]] = {}
         leafed: list[dict[str, Any]] = []
+        # One figure per request for the rows AND the receipt leaves, so an honest ledger's
+        # leaves still sum exactly to its rows when the epoch carries a bonus.
+        bonus_bp = self.config.bonus.bp_for(rec.epoch_index)
+
+        def earn_pico(row: Mapping[str, Any]) -> int:
+            return ledger_earn_pico(row, bonus_bp)
+
         if self.receipts_bundle:
             fn = getattr(self._journal, "receipts_for", None)
             receipts = fn([r["request_id"] for r in journal_rows]) if callable(fn) else {}
             journal_rows, leafed = backed_rows(
-                journal_rows, receipts, rec.epoch_index, effective_earn_pico, self._provider_of
+                journal_rows, receipts, rec.epoch_index, earn_pico, self._provider_of
             )
         artifact = build_artifact(
             netuid=self.config.netuid,
@@ -543,6 +558,7 @@ class EpochFinalizer:
             sources={**self.config.sources, **dict(getattr(pool, "sources", None) or {})},
             signer=self._signer,
             provider_of=self._provider_of,
+            bonus_bp=bonus_bp,
         )
         files = dict(artifact.files)
         if self.receipts_bundle:
@@ -561,7 +577,7 @@ class EpochFinalizer:
                     receipts=receipts,
                     relays=relays,
                     provider_of=self._provider_of,
-                    earn_pico=effective_earn_pico,
+                    earn_pico=earn_pico,
                     manifest_bytes=files[MANIFEST],
                     signer=self._signer,
                 )

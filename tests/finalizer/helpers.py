@@ -106,9 +106,11 @@ def serve(
     tokens: tuple[int, int] = (100, 20),
     state: str = "settled",
     retail: PriceRow | None = None,
+    purchased_ever: bool | None = None,
 ) -> str:
     """Drive a real journal row for a miner request to ``state`` by legal transitions.
-    ``retail``: the official rates recorded on the row at open (none by default)."""
+    ``retail``: the official rates recorded on the row at open (none by default).
+    ``purchased_ever``: whether the account had bought credit (unknown by default)."""
     rid = str(ULID())
     route = SupplierRoute(
         route_id=f"miner:{worker}:{provider}:{product}",
@@ -134,6 +136,7 @@ def serve(
             route=route,
             pay_tier=PayTier.PAID,
             retail=retail,
+            purchased_ever=purchased_ever,
         )
     )
     if state == "abandoned":

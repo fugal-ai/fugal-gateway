@@ -38,6 +38,43 @@ production. Their SayGM entries leave `deploy/miner-model-ids.production.json` t
 miner cannot offer them through SayGM. The products stay on sale through Venice (and
 OpenRouter zero-retention where listed); their public price is now Venice's, at the
 official price.
+Catalogue `production-2026-12-23b` (`tools/catalog_2026_12_23.py`, from 21a; owner decision
+2026-12-23) adds one product, `obliteratus/deepseek-v4.1-flash-1214-obliterated`: an
+"obliterated" copy of DeepSeek V4.1 Flash 1214 (refusal behaviour removed; published by the
+Hugging Face organisation OBLITERATUS; MIT licence; eight-bit), which Venice hosts. It is its
+own product, never sold under a DeepSeek id, with one Venice route priced at Venice's public
+list (read 2026-12-23) and `zdr_endpoints` (Venice marks it `private`). The paid check of the
+route ran on 2026-12-23 (owner-approved; it answered with the model asked for).
+**Its retail row is Venice's list price on that day, not a maker's official price:** DeepSeek
+does not sell this copy. It is the first named product for which that is so, and four things
+follow:
+
+1. *Wording.* On the price list its `list` is Venice's list price, not an official price
+   (docs/WEB_CONTRACT.md). The site and the Terms' definition of "the official price" must say
+   so for it.
+2. *No margin.* Fugal's own route bills exactly Venice's price (the markup is capped at
+   retail), so it earns nothing, and less than nothing on a card-funded request.
+3. *A Venice price rise sells below cost.* The price refresh holds a price above retail and
+   keeps serving at the catalogue row (section 4, rule 3), with a `/health` problem "A
+   refreshed price for route venice:obliteratus/... is held". Nothing takes the route out of
+   selection. When that line appears: ship a catalogue with the new retail, or with the
+   product off sale. At $0.075 / $0.30 per million the exposure is small; it is not zero.
+4. *A Venice price cut leaves `list` stale.* The route follows the cut; `list` stays at this
+   row until the next catalogue.
+
+Other limits: a request that sets a reasoning effort is refused (Venice's entry has no
+reasoning map and Venice is the product's only route), so it runs at Venice's default effort.
+Miners may offer it through Venice only (`deploy/miner-model-ids.production.json`: no
+OpenRouter or SayGM id; on 2026-12-23 neither listed this model).
+
+**Held: Venice's other obliterated model, `obliteratus-kimi-k3-1-pro`** (a four-bit copy of
+Kimi K3.1 Pro). Its licence (Lysios Community Model License v1.0) grants no commercial use,
+counts selling access and providing an API as commercial, and lets Venice alone host
+commercially, for 90 days from 2026-12-14; whether reselling Venice's API needs permission is
+for the owner to settle with Venice. And Venice moved its price between $1 / $5 and $2 / $10
+three times in its first week, so a retail row at the low price would sell below cost at each
+rise. If it is added: make its retail Kimi K3.1 Pro's official row, which Venice's price has
+never been above.
 The sections below still describe every supplier the gateway can drive.
 
 ## 1. Supplier classes and the two modes

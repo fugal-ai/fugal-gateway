@@ -77,7 +77,7 @@ def test_every_menu_model_has_an_official_row_or_a_reason():
     assert not stale, f"exceptions that now have a row (remove them): {stale}"
     assert set(cat.official_exceptions) == EXPECTED_EXCEPTIONS
     assert all(len(why) > 20 for why in cat.official_exceptions.values())
-    assert cat.version == "production-2026-12-21a"
+    assert cat.version == "production-2026-12-23b"
     # Since 13a the two Muse models neither Venice nor SayGM carries are off sale, and since
     # 14a Muse Wonder and Qwen4 Max (only Venice, above the maker's price); the Muse rows
     # moved to official_rows, so a router pick of one stays capped.

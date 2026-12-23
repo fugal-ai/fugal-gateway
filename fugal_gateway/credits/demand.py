@@ -10,7 +10,8 @@ per-epoch lock records control keeps (``credits.lockstore.EpochRecord``, written
 each published epoch, ``MinerControl.record_lock_epochs``):
 
 - used, per epoch: ``buyers_earned_ndollars``, the part of the miners' settled effective
-  earnings (what the epoch pays them) that buyers paid for (``SqliteJournal.payer_split``);
+  earnings (what the epoch pays them, before any promo bonus: ``finalizer.promo``, which no
+  buyer paid for) that buyers paid for (``SqliteJournal.payer_split``);
 - room, per epoch: ``usable - reserve``, at least 0, with ``usable = pool x POOL_CLOSE_BP /
   10000`` (the 95% the pool switches stop at, rounded down) of the pool the finalizer used
   (``epoch_pool_ndollars``) and ``reserve`` the lockers' reserve stored for that epoch

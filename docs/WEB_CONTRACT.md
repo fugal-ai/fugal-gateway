@@ -395,7 +395,11 @@ Added 2026-12-02 (additive; a site that reads only `direct` / `best` needs no ch
 - `updated_at`: Unix seconds when the feed was built (at most 60 s old).
 - `list`: the catalog's list price (the official price in force now, short context), with
   `cached_in` and `cache_write` (2026-12-05, additive): the maker's official cached-read and
-  cache-write rates per million tokens (the input rate where the maker states none). `direct` / `best`: what a paying user in "Direct only" /
+  cache-write rates per million tokens (the input rate where the maker states none).
+  **One exception** since catalogue `production-2026-12-23b`: a model no maker sells. For
+  `maker: "obliteratus"` (an obliterated copy hosted by Venice) `list` is VENICE'S list price
+  on the day the catalogue read it, not an official price, and it does not follow Venice's
+  later changes. The site must not call it "official" for such a model. `direct` / `best`: what a paying user in "Direct only" /
   "Best price" mode would be charged right now, for one million input and one million
   output tokens, under the pricing settings in force: the selector's own choice for that
   mode (the same code as `fugal-gateway routes`), priced by the billing code. `null` when no

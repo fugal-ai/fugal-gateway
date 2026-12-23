@@ -932,6 +932,11 @@ MINER_ENV: Mapping[str, str] = {
     "FUGAL_GATEWAY_MINER_RAMP_TIERS": "control: the ramp's tiers, comma-separated "
     "successes:concurrent:dollars per epoch, - for no cap (default 0:2:5,20:4:20,80:8:80,"
     "250:-:-)",
+    "FUGAL_GATEWAY_MINER_PROMO_BONUS": "control: a promo bonus on miner pay, "
+    "<bp>:<first epoch>:<last epoch> (both epochs included; finalizer/promo.py, owner "
+    "decision 2026-12-23): in those epochs a request a customer paid in full with bought "
+    "credit earns its miner that many basis points more in the epoch's ledger, paid in "
+    "alpha from the pool, not by the buyer. At most 2000 bp. Default empty (no bonus)",
     "FUGAL_GATEWAY_OFFER_INCREASE_DELAY_S": "control: how long a price increase waits "
     "before it applies (default 86400)",
     "FUGAL_GATEWAY_CHAIN": "serve, control: substrate (default; the real reader) or fake "
@@ -1064,6 +1069,8 @@ class MinerConfig:
     # The new-miner ramp (2026-12-16): see MINER_ENV and registry/ramp.py.
     ramp: bool = False
     ramp_tiers: str = ""
+    # The promo bonus on miner pay (2026-12-23): see MINER_ENV and finalizer/promo.py.
+    promo_bonus: str = ""
 
     chain: str = CHAIN_SUBSTRATE
     chain_network: str = "finney"
@@ -1134,6 +1141,13 @@ class MinerConfig:
                 parse_tiers(self.ramp_tiers)
             except RampConfigError as e:
                 raise ConfigError(f"FUGAL_GATEWAY_MINER_RAMP_TIERS: {e}") from None
+        if self.promo_bonus:
+            from fugal_gateway.finalizer.promo import PromoBonusError, parse_bonus
+
+            try:
+                parse_bonus(self.promo_bonus)
+            except PromoBonusError as e:
+                raise ConfigError(f"FUGAL_GATEWAY_MINER_PROMO_BONUS: {e}") from None
 
     # ---- where things live under the state directory
 
@@ -1245,6 +1259,7 @@ class MinerConfig:
             deny_path=_text(e, "FUGAL_GATEWAY_MINERS_DENY_FILE"),
             ramp=_flag(e, "FUGAL_GATEWAY_MINER_RAMP", False),
             ramp_tiers=_text(e, "FUGAL_GATEWAY_MINER_RAMP_TIERS"),
+            promo_bonus=_text(e, "FUGAL_GATEWAY_MINER_PROMO_BONUS"),
             chain=_text(e, "FUGAL_GATEWAY_CHAIN", CHAIN_SUBSTRATE).lower(),
             chain_network=_text(e, "FUGAL_GATEWAY_CHAIN_NETWORK", "finney"),
             chain_fallback=_chain_fallback(e),

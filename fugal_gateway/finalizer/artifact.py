@@ -19,6 +19,16 @@ Effective earning: a miner earns only on dollars actually collected
     for good) and an ABANDONED row earn nothing. A settled row with no recorded
     collection earns nothing either (logged): money is never paid on a guess.
 
+Promo bonus (``finalizer.promo``; owner decision 2026-12-23)
+    In an epoch the bonus setting names, a qualifying request's ledger earning is its
+    effective earning plus ``floor(effective x bonus_bp / 10000)`` picodollars, added
+    BEFORE the rounding to a nanodollar (``ledger_earn_pico``). Qualifying: settled, paid
+    tier, an account that has bought credit, nothing from a lock allowance, the bill
+    collected in full and at least $0.0005. The bonus is inside ``earnings_ndollars``; the
+    files have no field of their own for it. With no bonus set the bytes are exactly what
+    they were. The epoch of the ledger that pays a request decides, so a late epoch
+    carried into a later ledger takes that ledger's bonus.
+
 What a row counts
     A group is (miner hotkey, product, provider). ``successful_requests`` counts the
     group's SETTLED and REJECTED journal rows: the miner served them (REJECTED means
@@ -80,6 +90,7 @@ from ..chain.reader import PoolInputs
 from ..chain.substrate import PRICE_RULE, SOURCE_MOVING, SOURCE_RULE, SOURCE_SPOT
 from ..contracts.money import MoneyError, pico_to_nano_earning
 from ..contracts.types import canonical_json
+from .promo import bonus_pico
 from .sign import ArtifactSigner, verify_b64
 
 log = logging.getLogger("fugal_gateway.finalizer")
@@ -292,15 +303,28 @@ def effective_earn_pico(row: Mapping[str, Any]) -> int:
     return earn * min(collected, bill) // bill
 
 
+def ledger_earn_pico(row: Mapping[str, Any], bonus_bp: int = 0) -> int:
+    """What the epoch's ledger pays for a journal row, in picodollars: its effective
+    earning, plus the promo bonus on it when the epoch carries one and the row qualifies
+    (``finalizer.promo``). With ``bonus_bp`` 0 this is ``effective_earn_pico``. The rows
+    and the receipt leaves take a request's pay from here; the pool gate
+    (``control.MinerControl.pool_state``) adds the same ``promo.bonus_pico`` to the
+    effective earning it already reads row by row."""
+    effective = effective_earn_pico(row)
+    return effective + bonus_pico(row, effective, bonus_bp)
+
+
 def aggregate(
     journal_rows: Iterable[Mapping[str, Any]],
     *,
     epoch_id: str,
     epoch_index: int,
     provider_of: Callable[[Mapping[str, Any]], str] = provider_from_route_id,
+    bonus_bp: int = 0,
 ) -> list[dict[str, Any]]:
     """Journal rows to artifact rows, sorted. See the module docstring for the rules;
-    the one that matters most: round each request down to a nanodollar, THEN sum."""
+    the one that matters most: round each request down to a nanodollar, THEN sum.
+    ``bonus_bp``: the promo bonus this epoch's ledger pays (0: none)."""
     _int(epoch_index, "epoch_index")
     groups: dict[tuple[str, str, str], list[int]] = {}
     seen: set[str] = set()
@@ -319,7 +343,7 @@ def aggregate(
         state = r["state"]
         if state in _SERVED:
             try:
-                g[0] += pico_to_nano_earning(effective_earn_pico(r))
+                g[0] += pico_to_nano_earning(ledger_earn_pico(r, bonus_bp))
             except MoneyError as e:
                 raise ArtifactError(f"request {rid}: {e}") from None
             g[1] += 1
@@ -392,6 +416,7 @@ def build_artifact(
     signer: ArtifactSigner,
     provider_of: Callable[[Mapping[str, Any]], str] = provider_from_route_id,
     finalizer_version: str = FINALIZER_VERSION,
+    bonus_bp: int = 0,
 ) -> EpochArtifact:
     """All five files for one epoch. A pure function of its arguments: the same inputs
     give the same bytes (ed25519 signatures are deterministic), which is what makes a
@@ -399,7 +424,11 @@ def build_artifact(
     returned, so nothing that fails a check can reach a publisher."""
     epoch_prefix(epoch_id)
     rows = aggregate(
-        journal_rows, epoch_id=epoch_id, epoch_index=epoch_index, provider_of=provider_of
+        journal_rows,
+        epoch_id=epoch_id,
+        epoch_index=epoch_index,
+        provider_of=provider_of,
+        bonus_bp=bonus_bp,
     )
     aggregated = b"".join(canonical_json(r) + b"\n" for r in rows)
     alpha = pool_alpha_rao(pool.emission_alpha_rao, pool.miner_share_ppb, pool.mech_split_u16)

@@ -32,7 +32,8 @@
   "google/gemini-4-hydrogen": "gemini-4-hydrogen",
   "google/gemini-4-neon": "gemini-4-neon",
   "x-ai/grok-4.3": "grok-4-3",
-  "x-ai/grok-4.7": "grok-4-7"
+  "x-ai/grok-4.7": "grok-4-7",
+  "obliteratus/deepseek-v4.1-flash-1214-obliterated": "deepseek-v4-1-flash-1214-unrestricted"
  },
  "saygm": {
   "openai/gpt-6-luna": "gpt-6-luna",
