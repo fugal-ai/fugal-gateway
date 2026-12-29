@@ -86,6 +86,7 @@ g -C "$repo" archive --format=tar "$full" fugal_gateway NOTICE deploy/tdx \
   deploy/saygm-attestation.production.json deploy/relay-upstreams.image2.json deploy/relay-upstreams.image3.json \
   deploy/miner-model-ids.production.json deploy/miner-terms.production.md \
   deploy/miners/deny.txt deploy/router-floor/launch-holdout-floor-v1.jsonl \
+  deploy/router-remote/router-ca.pem \
   | tar -x -C "$ctx/gateway"
 
 if [[ "$core_src" == none ]]; then

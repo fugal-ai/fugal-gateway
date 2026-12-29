@@ -518,9 +518,26 @@ def load_router(env: MutableMapping[str, str]) -> Picker:
             "`fugal`) in this environment. Install it at the pinned commit (README.md), or "
             f"set FUGAL_CORE_DIR to a fugal-core checkout. (ImportError: {e.name})"
         ) from None
+    from fugal.router import Fugal
+
     from fugal_gateway.selection import CorePicker
 
-    return CorePicker()
+    fugal = Fugal()
+    _attach_remote(fugal, env)
+    return CorePicker(fugal)
+
+
+def _attach_remote(fugal: Any, env: Mapping[str, str]) -> None:
+    """The router's forward pass on a remote GPU host, when configured
+    (``selection/remote_router.py``; off by default). The head stays in process."""
+    from fugal_gateway.selection import remote_router
+
+    try:
+        emb = remote_router.attach(fugal, env)
+    except remote_router.RemoteConfigError as e:
+        raise ConfigError(str(e)) from None
+    if emb is not None:
+        log.info("router: forward pass on the remote GPU host, in-process fallback")
 
 
 def load_pinned_router(env: MutableMapping[str, str]) -> Picker:
@@ -539,7 +556,9 @@ def load_pinned_router(env: MutableMapping[str, str]) -> Picker:
         ) from None
     from fugal_gateway.selection import CorePicker
 
-    return CorePicker(pinned_head.load_pinned(env), pinned=True)
+    fugal = pinned_head.load_pinned(env)
+    _attach_remote(fugal, env)
+    return CorePicker(fugal, pinned=True)
 
 
 def load_router_with_fallback(env: MutableMapping[str, str], pointer: str) -> tuple[Picker, Any]:
@@ -549,6 +568,13 @@ def load_router_with_fallback(env: MutableMapping[str, str], pointer: str) -> tu
     serving process while an earlier head still loads. Returns (picker, StartedRouter)."""
     if (env.get("FUGAL_CORE_HEAD") or "").strip():
         raise ConfigError("FUGAL_CORE_HEAD cannot be set with the head reload on")
+    from fugal_gateway.selection import remote_router
+
+    if (env.get(remote_router.URL_ENV) or "").strip():
+        raise ConfigError(
+            f"{remote_router.URL_ENV} is not supported with the head reload on (a reloaded "
+            "head would run in process only): use a pinned head"
+        )
     core_dir = (env.get("FUGAL_CORE_DIR") or "").strip()
     if core_dir and core_dir not in sys.path:
         if not os.path.isfile(os.path.join(core_dir, "fugal", "router.py")):

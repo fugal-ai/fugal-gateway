@@ -9,6 +9,8 @@ dist/
 .env*
 *.key
 *.pem
+# The remote GPU router's public CA certificate is baked into the image (deploy/tdx/stage.sh).
+!deploy/router-remote/router-ca.pem
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm

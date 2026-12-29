@@ -63,6 +63,9 @@ COPY gateway/deploy/relay-upstreams.image2.json gateway/deploy/relay-upstreams.i
 # the router safety floor's labelled test set (router_floor.py; off in 17a, for Season 2).
 COPY gateway/deploy/miners/deny.txt /src/app/deploy/miners/
 COPY gateway/deploy/router-floor/launch-holdout-floor-v1.jsonl /src/app/deploy/router-floor/
+# The remote GPU router's CA (selection/remote_router.py; off unless the compose names it): the
+# only CA its TLS answer is checked against, so the measured image pins which host it is.
+COPY gateway/deploy/router-remote/router-ca.pem /src/app/deploy/router-remote/
 COPY core /src/core
 COPY subnet /src/subnet
 COPY data /src/data
