@@ -201,7 +201,8 @@ compose, and its files are on an encrypted disk nobody can edit. Miner supply th
   miner model ids and provider lists (D2: Venice, SayGM, OpenRouter), the chain and its
   fallback, `FUGAL_EPOCH_INTERVAL=4320`, and the terms (`FUGAL_GATEWAY_MINERS_TERMS_*`).
   The relay upstream list, the model ids and the terms text are baked into the image
-  (`deploy/relay-upstreams.image2.json` (image 3: `relay-upstreams.image3.json`), `deploy/miner-model-ids.production.json`,
+  (`deploy/relay-upstreams.image2.json` (image 3: `relay-upstreams.image3.json`; image 4:
+  `relay-upstreams.image4.json`, the one the compose names from the image 4 release), `deploy/miner-model-ids.production.json`,
   `deploy/miner-terms.production.md`). Changing any of them is a new release.
 - **The ledger signing key** comes from the sealed bundle (`ledger_signing_key`), never a
   file (section 7).
@@ -806,8 +807,13 @@ on. A router pick can use a miner route if a signed parity record names it (the 
 refuses miner routes, `docs/PARITY.md`), or, since 2026-12-29 with
 `FUGAL_GATEWAY_ROUTER_MINER_SUPPLY=1` and the vetted switch, when the miner's price is at or
 under the pick's bill cap and its relay carries the pick's settings (docs/CONTRACTS.md 3,
-"Vetted miners"). Under relay image 3 no production pick qualifies yet: every menu entry
-sets a reasoning effort, and image 3's SayGM and Venice entries document none. "Paying" is paid credit, the stake allowance, or a
+"Vetted miners"). Under relay image 3 no production pick qualifies: every menu entry
+sets a reasoning effort, and image 3's SayGM and Venice entries document none. Relay image
+4 (relay 2.1.0) documents `reasoning_effort` on both, so from the release that reads its
+list the menu's SayGM and Venice entries can be served by miners; that release suspends
+relays older than 2.1.0 (`FUGAL_GATEWAY_MINER_MIN_RELAY_VERSION`), because they refuse the
+reasoning field. Image 4 also adds `saygm_gemini` (SayGM's generateContent API, accepted
+from that release). "Paying" is paid credit, the stake allowance, or a
 hotkey's gamma-funded account (`docs/CREDITS_OPERATIONS.md`): all three earn the miner the
 same, on what was collected.
 

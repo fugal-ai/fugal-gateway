@@ -26,8 +26,8 @@ from tools.catalog_2026_12_13 import above_cap, pico_usd
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DEPLOY = ROOT / "deploy"
 FIX = ROOT / "tests" / "fixtures"
-CATALOG_PATH = DEPLOY / "catalog.production.json"
-IDS_PATH = DEPLOY / "miner-model-ids.production.json"
+CATALOG_PATH = FIX / "deploy" / "catalog.production-2026-12-29a.json"
+IDS_PATH = FIX / "deploy" / "miner-model-ids.production-2026-12-29a.json"
 BEFORE = FIX / "deploy" / "catalog.production-2026-12-23b.json"
 IDS_BEFORE = FIX / "deploy" / "miner-model-ids.production-2026-12-23b.json"
 A10 = json.loads((FIX / "deploy" / "catalog.production-2026-12-10a.json").read_text())

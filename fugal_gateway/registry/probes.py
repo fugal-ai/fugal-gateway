@@ -530,7 +530,12 @@ class ProbePlan:
                 )
                 continue
             if up["wire"] == "gemini":
-                wires[up["provider"]] = dataclasses.replace(base, **extras)
+                # The model list (GET /v1beta/models) only where the file lists that path:
+                # an entry on ``/v1beta/models/`` (relay image 4's ``saygm_gemini``, whose
+                # host answers 404 there) forwards only generateContent calls, and the relay
+                # would refuse the list. The call path is the wire's own.
+                listed = base.models_path if base.models_path in paths else None
+                wires[up["provider"]] = dataclasses.replace(base, models_path=listed, **extras)
                 continue
             suffix = _CHAT_SUFFIX[up["wire"]]
             chat = next((p for p in paths if p.endswith(suffix)), base.chat_path)

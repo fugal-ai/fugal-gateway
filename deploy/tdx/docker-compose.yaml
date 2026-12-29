@@ -152,7 +152,12 @@ x-common-env: &common-env
   # 2026.12.15d (owner intent, 2026-12-15): miners launch on image 3 (relay 2.0.0:
   # openrouter, saygm, venice; compose a4264d90, fugal-subnet 94f11ae), receipts still off.
   # Image 2 stays on the signed approved list.
-  FUGAL_GATEWAY_RELAY_UPSTREAMS: /app/src/deploy/relay-upstreams.image3.json
+  # Relay image 4 (relay 2.1.0, fugal-subnet 8ed72a3, compose bd22606c; measured on a live
+  # TD 2026-12-29): image 3's three providers,
+  # now with reasoning_effort on saygm and venice (so router picks, which all pin an effort,
+  # can reach miners), plus saygm_gemini (SayGM's generateContent API, the only shape its
+  # Gemini models are served on). The serving and control processes read this one list.
+  FUGAL_GATEWAY_RELAY_UPSTREAMS: /app/src/deploy/relay-upstreams.image4.json
   # D7 (2026-12-14): the approved relay images are SIGNED runtime data, re-read live, not
   # baked: a GCP firmware roll then costs a signed push, not a gateway release. The key
   # below is the only one that can sign a list (fugal-gateway miners sign-approved); the
@@ -167,7 +172,8 @@ x-common-env: &common-env
   # also allowed OpenRouter). Offers stored through OpenRouter stay in the registry, make no
   # route and show provider_not_accepted.
   FUGAL_GATEWAY_MINER_MODEL_IDS: /app/src/deploy/miner-model-ids.production.json
-  FUGAL_GATEWAY_MINER_ACCEPTED_PROVIDERS: saygm,venice
+  # saygm_gemini (image 4) is SayGM itself, through its Gemini-shaped API (owner, 2026-12-29).
+  FUGAL_GATEWAY_MINER_ACCEPTED_PROVIDERS: saygm,saygm_gemini,venice
   FUGAL_GATEWAY_MINER_REFUSED_PROVIDERS: anthropic,bedrock,cheaperinference,chutes,deepinfra,deepseek,engy,google,minimax,mistral,moonmath,moonshot,nearai,openai,openrouter,redpill,straitly,tinfoil,vertex,vertex_anthropic,xai,zai
   # Open miner entry (docs/MINERS_OPERATIONS.md 5b; owner decision 2026-12-16): a signed write
   # from a hotkey registered on SN70 at the finalized head is invited there and then; no
@@ -199,7 +205,12 @@ x-common-env: &common-env
   # relay image 3 is on the approved list, sets "required" and "2.0.0", and must be live
   # for the whole ledger epoch before validators start checking receipts.
   FUGAL_GATEWAY_MINER_RECEIPTS: "off"
-  FUGAL_GATEWAY_MINER_MIN_RELAY_VERSION: ""
+  # Image 4's list documents reasoning fields that image 3's relays refuse (400
+  # reasoning_not_allowed, a worker fault), and the gateway reads one list for every relay,
+  # so a relay older than 2.1.0 is suspended (relay_version_below:2.1.0) instead of being
+  # sent requests it must refuse. Miners move to image 4 BEFORE this release is cut over
+  # (image 4 serves exactly as image 3 under the previous gateway).
+  FUGAL_GATEWAY_MINER_MIN_RELAY_VERSION: "2.1.0"
   # The chain: OpenTensor's archive, with OnFinality's public node as the fallback when the
   # archive lags (it ran hours behind on 2026-12-10/11).
   FUGAL_GATEWAY_CHAIN_NETWORK: wss://archive.chain.opentensor.ai:443

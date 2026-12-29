@@ -483,10 +483,12 @@ def test_miner_supply_is_on_with_real_attestation_and_the_d2_providers():
     env = _common_env()
     assert env["FUGAL_GATEWAY_MINERS"] == "1"
     assert env["FUGAL_GATEWAY_ATTESTATION"] == "real"
-    # Venice and SayGM only from 2026.12.17a (owner decision 2026-12-16).
-    assert env["FUGAL_GATEWAY_MINER_ACCEPTED_PROVIDERS"] == "saygm,venice"
+    # Venice and SayGM only from 2026.12.17a (owner decision 2026-12-16); SayGM also through
+    # its Gemini-shaped API with relay image 4 (owner, 2026-12-29).
+    assert env["FUGAL_GATEWAY_MINER_ACCEPTED_PROVIDERS"] == "saygm,saygm_gemini,venice"
     refused = set(env["FUGAL_GATEWAY_MINER_REFUSED_PROVIDERS"].split(","))
-    assert not {"venice", "saygm"} & refused and {"anthropic", "openrouter"} <= refused
+    assert not {"venice", "saygm", "saygm_gemini"} & refused
+    assert {"anthropic", "openrouter"} <= refused
     # Open entry and the new-miner ramp (2026.12.17a), with the baked deny list.
     assert env["FUGAL_GATEWAY_MINERS_OPEN"] == "1" and env["FUGAL_GATEWAY_MINER_RAMP"] == "1"
     assert env["FUGAL_GATEWAY_MINERS_DENY_FILE"] == "/app/src/deploy/miners/deny.txt"
@@ -497,12 +499,13 @@ def test_miner_supply_is_on_with_real_attestation_and_the_d2_providers():
     assert env["FUGAL_GATEWAY_RELAY_APPROVED"].startswith("/var/lib/fugal/miners/")
     assert "FUGAL_GATEWAY_RELAY_APPROVED_PUBKEY" in env
     assert "FUGAL_GATEWAY_RELAY_APPROVED_MIN_ISSUED_AT" in env
-    # Mechanism 1 launches (2026.12.15d) on relay image 3's upstream list (venice, saygm,
-    # openrouter) with receipts still OFF and no relay version floor, so image 2 relays stay
-    # usable; receipts "required" and the 2.0.0 floor come in a later release.
+    # Relay image 4's upstream list (2026-12-29): reasoning on saygm and venice, plus
+    # saygm_gemini. Image 3's relays refuse the reasoning the list now documents, so the
+    # floor is relay 2.1.0. Receipts are still OFF.
     assert env["FUGAL_GATEWAY_MINER_RECEIPTS"] == "off"
-    assert env["FUGAL_GATEWAY_MINER_MIN_RELAY_VERSION"] == ""
-    assert env["FUGAL_GATEWAY_RELAY_UPSTREAMS"].endswith("relay-upstreams.image3.json")
+    assert env["FUGAL_GATEWAY_MINER_MIN_RELAY_VERSION"] == "2.1.0"
+    assert env["FUGAL_GATEWAY_RELAY_UPSTREAMS"].endswith("relay-upstreams.image4.json")
+    assert env["FUGAL_GATEWAY_MINER_ACCEPTED_PROVIDERS"] == "saygm,saygm_gemini,venice"
     # SayGM's attestation is advisory in this release (lead decision 2026-12-15).
     assert env["FUGAL_GATEWAY_SUPPLIER_ATTESTATION_ADVISORY"] == "1"
     # Never a key file or a mock in the measured settings.
@@ -557,6 +560,19 @@ def test_the_miner_files_the_compose_names_are_baked_and_load():
     providers = {u["provider"] for u in json.loads(image3.read_text())["upstreams"]}
     assert providers == {"venice", "saygm", "openrouter"}
     assert "gateway/deploy/relay-upstreams.image3.json" in dockerfile
+    # Image 4's list (the one the compose names): image 3's providers plus saygm_gemini, and
+    # reasoning_effort on saygm and venice, so a router pick's effort can reach them.
+    image4 = ROOT / "deploy" / "relay-upstreams.image4.json"
+    plan4 = load_probe_plan(str(image4))
+    assert plan4 is not None
+    providers4 = {u["provider"] for u in json.loads(image4.read_text())["upstreams"]}
+    assert providers4 == providers | {"saygm_gemini"}
+    assert plan4.wire_for("saygm_gemini").wire == "gemini"
+    assert plan4.wire_for("saygm_gemini").models_path is None
+    for p in ("saygm", "venice"):
+        assert "low" in plan4.wire_for(p).reasoning["reasoning_effort"]
+    assert plan4.hosts["saygm_gemini"] == plan4.hosts["saygm"] == "api.saygm.com"
+    assert "gateway/deploy/relay-upstreams.image4.json" in dockerfile
     assert load_model_ids(str(ROOT / "deploy" / "miner-model-ids.production.json"))
     terms = Terms.from_file("3", ROOT / "deploy" / "miner-terms.production.md")
     assert "Version 3" in (ROOT / "deploy" / "miner-terms.production.md").read_text()

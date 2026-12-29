@@ -271,6 +271,8 @@ LIST_PRICES = {
     "qwen/qwen3.8-flash": ("alibaba-pricing-2026-12-07", 150_000, 470_000, None, None, None),
     "qwen/qwen4-35b-a3b": ("alibaba-pricing-2026-12-07", 60_000, 360_000, None, None, None),
     "qwen/qwen3.8-27b": ("alibaba-pricing-2026-12-07", 500_000, 3_000_000, None, None, None),
+    # production-2026-12-30a: Alibaba's International row read 2026-12-29 (no cache rate)
+    "qwen/qwen3.5-27b": ("alibaba-pricing-2026-12-29", 300_000, 2_400_000, None, None, None),
     "minimax/minimax-m4": ("minimax-pricing-2026-12-07", 800_000, 3_100_000, 50_000, None, None),
     "minimax/minimax-m3.1-flash": (
         "minimax-pricing-2026-12-07",
@@ -772,7 +774,8 @@ def test_a_miner_route_gets_each_providers_exact_model_id():
     catalog = load_catalog(DEPLOY / "catalog.production.json")
     ids = load_model_ids(str(DEPLOY / "miner-model-ids.production.json"))
     doc = json.loads((DEPLOY / "miner-model-ids.production.json").read_text())
-    assert set(doc) == MINER_PROVIDERS
+    # saygm_gemini since production-2026-12-30a: SayGM's Gemini models (relay image 4).
+    assert set(doc) == MINER_PROVIDERS | {"saygm_gemini"}
     expect = {
         ("venice", "anthropic/claude-haiku-5.5"): "claude-haiku-5-5",
         ("venice", "openai/gpt-6.1-terra"): "openai-gpt-61-terra",

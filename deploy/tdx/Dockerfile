@@ -58,7 +58,7 @@ COPY gateway/NOTICE /src/app/
 COPY gateway/deploy/catalog.production.json gateway/deploy/suppliers.production.json gateway/deploy/saygm-attestation.production.json /src/app/deploy/
 # Miner supply (mechanism 1): the relay image's upstream list, the miner model ids and the
 # miner terms text, all measured (the compose names them; nothing can change them at run time).
-COPY gateway/deploy/relay-upstreams.image2.json gateway/deploy/relay-upstreams.image3.json gateway/deploy/miner-model-ids.production.json gateway/deploy/miner-terms.production.md /src/app/deploy/
+COPY gateway/deploy/relay-upstreams.image2.json gateway/deploy/relay-upstreams.image3.json gateway/deploy/relay-upstreams.image4.json gateway/deploy/miner-model-ids.production.json gateway/deploy/miner-terms.production.md /src/app/deploy/
 # The miner deny list (open entry, FUGAL_GATEWAY_MINERS_DENY_FILE: a release to change) and
 # the router safety floor's labelled test set (router_floor.py; off in 17a, for Season 2).
 COPY gateway/deploy/miners/deny.txt /src/app/deploy/miners/

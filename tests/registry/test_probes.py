@@ -435,6 +435,14 @@ def test_plan_from_upstreams_file():
                 "wire": "gemini",
             },
             {
+                "provider": "saygm_gemini",
+                "class": "marketplace",
+                "host": "api.saygm.com",
+                "paths": ["/v1beta/models/"],
+                "auth": "bearer",
+                "wire": "gemini",
+            },
+            {
                 "provider": "host-x",
                 "class": "attested_host",
                 "host": "llm.host-x.example",
@@ -452,6 +460,13 @@ def test_plan_from_upstreams_file():
     assert plan.wire_for("anthropic") == ProviderWire("anthropic", None, "/v1/messages")
     assert plan.wire_for("host-x") == ProviderWire("openai", None, "/api/v2/chat/completions")
     assert plan.wire_for("google").wire == "gemini"
+    assert plan.wire_for("google").models_path == "/v1beta/models"
+    # Relay image 4's saygm_gemini lists only the call prefix: no model-list step (the relay
+    # would refuse it, and SayGM answers 404 there), the same generateContent call.
+    assert plan.wire_for("saygm_gemini").wire == "gemini"
+    assert plan.wire_for("saygm_gemini").models_path is None
+    path, _, _ = plan.wire_for("saygm_gemini").chat_request("gemini-3.1-flash-lite")
+    assert path == "/v1beta/models/gemini-3.1-flash-lite:generateContent"
     assert plan.wire_for("unlisted") == ProviderWire()
 
     path, headers, body = plan.wire_for("anthropic").chat_request("claude-x")
