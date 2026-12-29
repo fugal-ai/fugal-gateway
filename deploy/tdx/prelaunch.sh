@@ -6,7 +6,7 @@
 # (kept only in a mode-700 temporary directory that is removed); with none, pull anonymously.
 # No secret is in this file (it is measured).
 REG='us-central1-docker.pkg.dev'
-IMAGES='us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway@sha256:188392d7855d7375a407297dbeeb956e81176b20230a976cebb6d4a845db7ed7 us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway-tls@sha256:ce4251706e842f3f1f913f682aba9b0c8f2e9423070af38471c1679c7ac6c475'
+IMAGES='us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway@sha256:eaa72d864fd5a4d6a4684d4a5a41d60bf5acf79b68fc295987d334d399a2dec3 us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway-tls@sha256:302da05aeaa99b56cb8141f72c1de185a80fb2e7067f261692c49057914ff561'
 MD='http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token'
 if command -v curl >/dev/null 2>&1; then RAW="$(curl -sf -H 'Metadata-Flavor: Google' "$MD" || true)"; else RAW="$(wget -qO- --header 'Metadata-Flavor: Google' "$MD" || true)"; fi
 TOKEN="$(printf '%s' "$RAW" | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p')"
