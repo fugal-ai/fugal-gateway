@@ -474,6 +474,18 @@ class Plan:
         return bool(self.hold is not None and self.hold.holds_reservation)
 
     def upstream_request(self, route: SupplierRoute) -> UpstreamRequest:
+        extra = self.extra
+        if (
+            self.pick is not None
+            and route.cls is SupplierClass.MINER
+            and route.route_id not in self.parity
+            and "provider" in extra
+        ):
+            # A router pick on a vetted miner route (no parity record; owner decision
+            # 2026-12-29): the entry's OpenRouter routing is not a model setting and is not
+            # sent, as for a vetted supplier (``DefaultSelector.vetted_miner_ok``). A miner
+            # route holding a record keeps the whole pinned extra (its order is checked).
+            extra = {k: v for k, v in extra.items() if k != "provider"}
         return UpstreamRequest(
             model=route.upstream_model,
             messages=self.messages,
@@ -482,7 +494,7 @@ class Plan:
             temperature=self.temperature,
             tools=self.tools,
             tool_choice=self.tool_choice,
-            extra=self.extra,
+            extra=extra,
             timeout_s=self.timeout_s,
             # ``need_attested`` / ``need_zdr`` stay False: no buyer input sets them since
             # presets were removed (2026-12-14, launch gate 11).

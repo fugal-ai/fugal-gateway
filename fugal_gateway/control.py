@@ -1518,6 +1518,12 @@ class MinerControl:
             if bonus.bp
             else None
         )
+        # The standing bonus (no end; outside the promo run only): null when none is set.
+        view["standing_bonus"] = (
+            {"bp": bonus.standing_bp, "first_epoch": bonus.standing_first_epoch}
+            if bonus.standing_bp
+            else None
+        )
         if result is not None:
             view["last_tick"] = {
                 "ok": result.ok,
@@ -1778,7 +1784,7 @@ def build_miner_control(
                 netuid=miners.netuid,
                 cutoff_margin_blocks=miners.finalizer_cutoff_blocks,
                 first_epoch=miners.finalizer_first_epoch,
-                bonus=parse_bonus(miners.promo_bonus),
+                bonus=parse_bonus(miners.promo_bonus, miners.standing_bonus),
             ),
             journal=FeedbackJournal(journal, feedback),
             chain=chain,

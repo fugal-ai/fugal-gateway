@@ -1070,10 +1070,25 @@ def make_selector(
     picker: Any = None,
     router_vetted_supply: bool = False,
     subsidy: Any = None,
+    router_miner_supply: bool = False,
+    catalog: Any = None,
 ) -> DefaultSelector:
     """The selector, built one way for ``serve`` and for ``routes`` (the price board), so
     the board cannot disagree with what requests do. ``subsidy``: the daily subsidy
-    allowance (``billing.subsidy.SubsidyBudget``); None offers no subsidized route."""
+    allowance (``billing.subsidy.SubsidyBudget``); None offers no subsidized route.
+    ``catalog``: gives the selector the pick's bill cap (``billing.pricing.router_cap_for``)
+    for miner routes serving router picks (``router_miner_supply``)."""
+    pick_cap = None
+    menu_price = getattr(picker, "pinned_price", None)
+    if catalog is not None and callable(menu_price):
+        from fugal_gateway.billing.pricing import router_cap_for
+        from fugal_gateway.catalog.prices import menu_entry_row
+
+        def pick_cap(pick: Any) -> Any:
+            row = menu_price(pick)
+            menu = None if row is None else menu_entry_row(pick.entry_id, row.in_pico, row.out_pico)
+            return router_cap_for(catalog, menu, pick)
+
     return DefaultSelector(
         list(suppliers.values()),
         parity,
@@ -1083,6 +1098,8 @@ def make_selector(
         entry_request=getattr(picker, "entry_request", None),
         router_vetted_supply=router_vetted_supply,
         subsidy=subsidy,
+        router_miner_supply=router_miner_supply,
+        pick_cap=pick_cap,
     )
 
 
@@ -1204,7 +1221,15 @@ def build_gateway(
     # (below); until today's spend is read from it, nothing can be reserved.
     subsidy = SubsidyBudget(config.subsidy_daily_pico)
     selector = make_selector(
-        suppliers, parity, health, pricing, picker, config.router_vetted_supply, subsidy
+        suppliers,
+        parity,
+        health,
+        pricing,
+        picker,
+        config.router_vetted_supply,
+        subsidy,
+        router_miner_supply=config.router_miner_supply,
+        catalog=catalog,
     )
 
     owns_http = http is None
@@ -2400,6 +2425,8 @@ def cmd_routes(args: argparse.Namespace, env: MutableMapping[str, str], out: Any
         pricing,
         router_vetted_supply=config.router_vetted_supply,
         subsidy=SubsidyBudget(config.subsidy_daily_pico),
+        router_miner_supply=config.router_miner_supply,
+        catalog=catalog,
     )
     demand = demand_file_from_env(env)  # the u serve would use now (rule 2); off: none
     boards = price_board.build_board(

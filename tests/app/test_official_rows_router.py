@@ -58,16 +58,17 @@ async def test_with_an_official_row_cap_and_hold_use_its_rates(world, monkeypatc
         world.gw.catalog, official_rows={"xiaomi/mimo-v2.6-flash": MIMO}
     )
     plan, row = await run_once(world, monkeypatch)
-    # Per class the lower of menu ($0.10 / $0.30) and official ($0.14 / $0.28, cached $0.0028).
+    # The official row ($0.14 / $0.28, cached $0.0028), not the menu ($0.10 / $0.30):
+    # owner decision 2026-12-29.
     assert (plan.retail.in_pico, plan.retail.out_pico, plan.retail.cached_in_pico) == (
-        100_000,
+        140_000,
         280_000,
         2_800,
     )
     assert plan.hold.reserved_pico > 0  # held on the same row (reserve_rates)
     assert plan.reserve_rates.out_pico == 280_000
-    assert row["official_pico"] == 100 * 100_000 + 900 * 2_800 + 50 * 280_000
-    assert row["bill_pico"] == row["official_pico"]
+    assert row["official_pico"] == 100 * 140_000 + 900 * 2_800 + 50 * 280_000
+    assert row["bill_pico"] <= row["official_pico"]
 
 
 # Review 2, F5: an honest provider preamble on a router pick of a menu model.

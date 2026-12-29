@@ -173,8 +173,12 @@ def production_selector(tmp_path, pricing, miner_routes=()):
     return cli.make_selector(built, cli.NoParity(), HealthRegistry(), pricing)
 
 
-def test_the_production_catalog_has_the_fifteen_long_context_models():
-    assert len(LONG) == 15
+def test_the_production_catalog_has_the_long_context_models():
+    # 15 until 23b; production-2026-12-29a adds 10 (Muse Ember back; GPT-6 Astra, GPT-6 Sol,
+    # GPT-6.3 Astra, GPT-5.4 Pro and GPT-5.5 Pro at OpenAI's rows; Qwen3.7 Plus, Grok 4.5,
+    # 4.6 and 4.20 at Venice's list, which carries their long-context tier), and Qwen 3.6
+    # Plus Unrestricted (owner, 2026-12-29; Venice's extended tier).
+    assert len(LONG) == 26
     assert {
         "openai/gpt-5.5",
         "anthropic/claude-haiku-5.5",

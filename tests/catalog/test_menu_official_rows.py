@@ -46,16 +46,17 @@ REMOVED_2026_12_13 = {"meta/muse-spark-1.3", "meta/muse-ember"}
 # supplier, Venice, lists them above the maker's). Muse Wonder's row moved to official_rows;
 # Qwen4 Max's row states no cached rate, so it is an exception again.
 OFF_SALE_2026_12_14 = {"meta/muse-wonder", "qwen/qwen4-max"}
-OFF_SALE = REMOVED_2026_12_13 | OFF_SALE_2026_12_14
+# Back on sale since production-2026-12-29a (tools/catalog_2026_12_29.py): Muse Ember through
+# OpenRouter at its official row (moved out of official_rows), Qwen4 Max at Venice's list.
+BACK_2026_12_29 = {"meta/muse-ember", "qwen/qwen4-max"}
+OFF_SALE = (REMOVED_2026_12_13 | OFF_SALE_2026_12_14) - BACK_2026_12_29
+# Since production-2026-12-29a Qwen4 Max, DeepSeek V4 Flash, Gemma 4 31B and gpt-oss-120b
+# are named products at Venice's list price (no official row): their exceptions went.
 EXPECTED_EXCEPTIONS = {
-    "qwen/qwen4-max",  # off sale since 14a; its maker row states no cached rate
     "google/gemini-4-argon",  # deprecated, routes to Carbon from 2026-12-15
     "openai/gpt-6.2-sol-pro",  # not on any OpenAI API page
-    "deepseek/deepseek-v4-flash",
     "deepseek/deepseek-v4-pro",
-    "google/gemma-4-31b-it",
     "ibm-granite/granite-4.2-8b",
-    "openai/gpt-oss-120b",
 }
 
 
@@ -77,14 +78,14 @@ def test_every_menu_model_has_an_official_row_or_a_reason():
     assert not stale, f"exceptions that now have a row (remove them): {stale}"
     assert set(cat.official_exceptions) == EXPECTED_EXCEPTIONS
     assert all(len(why) > 20 for why in cat.official_exceptions.values())
-    assert cat.version == "production-2026-12-23b"
+    assert cat.version == "production-2026-12-29a"
     # Since 13a the two Muse models neither Venice nor SayGM carries are off sale, and since
     # 14a Muse Wonder and Qwen4 Max (only Venice, above the maker's price); the Muse rows
     # moved to official_rows, so a router pick of one stays capped.
     assert NAMED_SINCE_2026_12_08 - OFF_SALE <= set(cat.products)
     assert not OFF_SALE & set(cat.products)
     assert NAMED_SINCE_2026_12_08 <= menu_models()
-    assert REMOVED_2026_12_13 | {"meta/muse-wonder"} <= set(cat.official_rows)
+    assert OFF_SALE <= set(cat.official_rows)
 
 
 def test_official_rows_are_not_sold_by_name():
@@ -97,12 +98,8 @@ def test_official_rows_are_not_sold_by_name():
     # A menu model that is a named product has no official row of its own (the loader
     # refuses one): the product's retail row is its cap.
     assert not (NAMED_SINCE_2026_12_08 - OFF_SALE) & set(cat.official_rows)
-    assert set(cat.official_rows) == {
-        "xiaomi/mimo-v2.6-flash",
-        "xiaomi/mimo-v2.6-pro",
-        *REMOVED_2026_12_13,
-        "meta/muse-wonder",
-    }
+    # Since 29a MiMo V2.6 Flash and Muse Ember are named products (their rows moved).
+    assert set(cat.official_rows) == {"xiaomi/mimo-v2.6-pro", *OFF_SALE}
     # F5: the measured preamble of gpt-6.2-sol-pro (menu sweep 2026-11-29).
     assert cat.official_allowances == {"openai/gpt-6.2-sol-pro": 2048}
 
@@ -140,11 +137,15 @@ def test_a_newly_covered_model_is_capped_at_its_official_cached_rate():
     # The menu's own price for MiMo V2.6 Flash at epoch 26640: $0.14 / $0.28.
     cap = _cap(cat, "xiaomi/mimo-v2.6-flash@low", "xiaomi/mimo-v2.6-flash", 140_000, 280_000)
     assert (cap.in_pico, cap.out_pico, cap.cached_in_pico) == (140_000, 280_000, 2_800)
-    # Lower menu rates still win per class.
+    # Lower menu rates no longer lower the cap (owner decision 2026-12-29): the official row.
     cap = _cap(cat, "xiaomi/mimo-v2.6-flash@low", "xiaomi/mimo-v2.6-flash", 100_000, 300_000)
-    assert (cap.in_pico, cap.out_pico, cap.cached_in_pico) == (100_000, 280_000, 2_800)
-    # An exception keeps the old rule: menu rates, cache reads at 0.
+    assert (cap.in_pico, cap.out_pico, cap.cached_in_pico) == (140_000, 280_000, 2_800)
+    # Since 29a gpt-oss-120b is a named product at Venice's list: no longer an exception,
+    # so its cap is that row (the official row wins over the menu since 2026-12-29).
     cap = _cap(cat, "openai/gpt-oss-120b@high", "openai/gpt-oss-120b", 50_000, 250_000)
+    assert (cap.in_pico, cap.out_pico, cap.cached_in_pico) == (70_000, 300_000, None)
+    # An exception keeps the old rule: menu rates, cache reads at 0.
+    cap = _cap(cat, "deepseek/deepseek-v4-pro@high", "deepseek/deepseek-v4-pro", 50_000, 250_000)
     assert (cap.in_pico, cap.out_pico, cap.cached_in_pico) == (50_000, 250_000, 0)
 
 
@@ -174,12 +175,16 @@ def test_a_menu_model_named_since_2026_12_08_is_capped_at_its_product_row():
     on every rate (since 14a again; Venice's dearer list for Gemini 4 Carbon, $5/$25, is not
     offered). Qwen4 Max, off sale since 14a, is an exception again: its maker row states no
     cached rate, so a pick is capped at its menu rates with cache reads at 0 (from 2026-12-08
-    to 14a, as a named product, its cache reads were capped at the lower input rate)."""
+    to 14a, as a named product, its cache reads were capped at the lower input rate). Since
+    29a it is a named product again, at Venice's list price."""
     cat = production()
     cap = _cap(cat, "google/gemini-4-carbon@high", "google/gemini-4-carbon", 5_000_000, 25_000_000)
     assert (cap.in_pico, cap.out_pico, cap.cached_in_pico) == (4_000_000, 20_000_000, 200_000)
+    # Since 29a Qwen4 Max is a named product again, at Venice's list ($1.875 / $5.625, cached
+    # $0.09375), and since 2026-12-29 a pick is capped at the product row, not the lower
+    # menu rates: so above the menu (and above Alibaba's own $1.50 / $4.50, owner option a).
     cap = _cap(cat, "qwen/qwen4-max@high", "qwen/qwen4-max", 1_425_000, 4_275_000)
-    assert (cap.in_pico, cap.out_pico, cap.cached_in_pico) == (1_425_000, 4_275_000, 0)
+    assert (cap.in_pico, cap.out_pico, cap.cached_in_pico) == (1_875_000, 5_625_000, 93_750)
     assert cat.products["google/gemini-4-carbon"].retail.in_pico == 4_000_000
     # Muse Wonder (off sale since 14a) keeps its product row as its official row.
     wonder = cat.official_rows["meta/muse-wonder"]

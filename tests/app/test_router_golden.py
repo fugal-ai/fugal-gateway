@@ -32,8 +32,25 @@ def _golden() -> dict:
     return json.loads(GOLDEN.read_text())
 
 
+def _without_pick_limit(captured: dict) -> dict:
+    """The capture with the one meant change since main taken out (owner decision
+    2026-12-29): a pinned call to OpenRouter also carries the pick's bill cap as
+    ``provider.max_price``, added last inside ``provider``. Asserted present on every call,
+    then removed, so every other byte is still held to main's."""
+    out = json.loads(json.dumps(captured))
+    for case in out.values():
+        for sent in case.get("sent", []):
+            if "openrouter.ai" not in sent.get("url", ""):
+                continue
+            body = json.loads(sent["body"])
+            limit = body["provider"].pop("max_price")
+            assert set(limit) == {"prompt", "completion"}, limit
+            sent["body"] = json.dumps(body)
+    return out
+
+
 async def test_the_router_sends_mains_bytes(tmp_path):
-    got = json.loads(json.dumps(await capture(tmp_path)))
+    got = _without_pick_limit(await capture(tmp_path))
     want = _golden()
     assert sorted(got) == sorted(want)
     differ = [k for k in want if got[k] != want[k]]

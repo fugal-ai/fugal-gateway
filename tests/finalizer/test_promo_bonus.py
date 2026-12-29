@@ -126,6 +126,61 @@ def test_a_finalizer_config_takes_only_a_parsed_bonus():
         FinalizerConfig(netuid=NETUID, bonus="1000:10:12")
 
 
+# ------------------------------------------------------- the standing bonus (2026-12-29)
+
+
+def test_the_standing_setting_is_bp_first_epoch_with_no_end():
+    assert parse_bonus("", "1100:27475") == PromoBonus(standing_bp=1100, standing_first_epoch=27475)
+    both = parse_bonus("1000:27195:27474", " 1100:27475 ")
+    assert both == PromoBonus(1000, 27195, 27474, 1100, 27475)
+    assert both.any and PromoBonus(standing_bp=5).any and not PromoBonus().any
+
+
+@pytest.mark.parametrize(
+    "text", ["1100", "1100:5:6", "0:5", "x:5", "1100:-5", f"{MAX_BONUS_BP + 1}:5", "1100:٥"]
+)
+def test_a_standing_setting_that_cannot_be_used_is_refused(text):
+    with pytest.raises(PromoBonusError):
+        parse_bonus("", text)
+
+
+def test_the_production_handover_promo_then_standing_never_stacks():
+    b = parse_bonus("1000:27195:27474", "1100:27475")
+    got = [b.bp_for(e) for e in (27194, 27195, 27474, 27475, 27476, 10**9)]
+    assert got == [0, 1000, 1000, 1100, 1100, 1100]
+    assert b.bp_for(None) == 1100  # unknown epoch: the larger, the safe side for the gate
+    # The gate, at the first standing epoch's head, still counts 27474's open rows: max.
+    assert b.bp_for_open_rows(27475) == 1100
+    assert b.bp_for_open_rows(27474) == 1000
+
+
+def test_a_standing_bonus_that_overlaps_the_run_is_replaced_by_the_promo_in_it():
+    b = PromoBonus(bp=1000, first_epoch=10, last_epoch=12, standing_bp=500, standing_first_epoch=5)
+    assert [b.bp_for(e) for e in (4, 5, 9, 10, 12, 13)] == [0, 500, 500, 1000, 1000, 500]
+    assert b.bp_for_open_rows(13) == 1000  # epoch 12's rows may still be open
+
+
+def test_the_standing_control_setting_is_checked_at_start():
+    assert MinerConfig.from_env({}).standing_bonus == ""
+    cfg = MinerConfig.from_env({"FUGAL_GATEWAY_MINER_STANDING_BONUS": "1100:27475"})
+    assert parse_bonus("", cfg.standing_bonus).standing_bp == 1100
+    with pytest.raises(ConfigError, match="STANDING_BONUS"):
+        MinerConfig.from_env({"FUGAL_GATEWAY_MINER_STANDING_BONUS": "1100:1:2"})
+    with pytest.raises(ConfigError, match="STANDING_BONUS"):
+        MinerConfig.from_env({"FUGAL_GATEWAY_MINER_STANDING_BONUS": "20001:1"})
+
+
+def test_a_standing_epoch_pays_the_bonus_in_the_rows_and_in_the_leaves(env):
+    files, a, b = _publish(env, PromoBonus(standing_bp=1100, standing_first_epoch=10))
+    assert _earned(files) == {ALICE: 1_110_000, BOB: 1_000_000}
+    leaves = {
+        leaf["request_id"]: leaf["earnings_ndollars"]
+        for leaf in map(json.loads, files[RECEIPTS].splitlines())
+    }
+    assert leaves == {a: 1_110_000, b: 1_000_000}
+    check_artifact(files, public_key=env.signer.public_key, netuid=NETUID)
+
+
 # --------------------------------------------------------------------- what qualifies
 
 

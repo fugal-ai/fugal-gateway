@@ -10,8 +10,8 @@ the bonus exists only where an epoch's ledger is built.
 
 One setting, ``FUGAL_GATEWAY_MINER_PROMO_BONUS``: ``<bp>:<first epoch>:<last epoch>``
 (both epochs included; epoch indexes as in the ledger's ``epoch_index``). Empty, the
-default, is no bonus. There is no bonus without an end, and a run is at most
-``MAX_RUN_EPOCHS`` long.
+default, is no bonus. A promo run always has an end, and is at most ``MAX_RUN_EPOCHS``
+long; the one bonus with no end is the standing bonus below, a setting of its own.
 
 A request qualifies when an account that has bought credit paid its whole bill from its
 credit balance (the row conditions of ``registry.ramp.CREDITED_ANSWER_SQL``, less its
@@ -34,6 +34,14 @@ The cap needs no budget of its own: the validator pays ``earnings / max(pool, to
 earnings)``, so with every earning carrying the bonus at most ``bp / (10000 + bp)`` of
 the pool is bonus. While the pool is not full the bonus is alpha that would have burned;
 once it is full, it comes out of the share of the earnings that carry no bonus.
+
+The standing bonus (owner decision 2026-12-29)
+    A second setting, ``FUGAL_GATEWAY_MINER_STANDING_BONUS``: ``<bp>:<first epoch>``, a
+    bonus with no end, paid on the same qualifying rows from its first epoch on. In an
+    epoch the promo run covers, the promo's bp is paid INSTEAD (the two never stack);
+    outside it, the standing bp. It is still a measured compose line: a later release that
+    drops the line ends it, so ``tests/deploy`` pins the production value. At most
+    ``MAX_BONUS_BP``, like the promo.
 
 Not in the bonus, on purpose: the lockers'/buyers' split of an epoch's earnings
 (``journal.payer_split``, the lock records, the demand measure). Those describe what
@@ -66,34 +74,50 @@ class PromoBonusError(ValueError):
 
 @dataclass(frozen=True)
 class PromoBonus:
-    """The bonus and the epochs it is paid in. The default is no bonus."""
+    """The bonus and the epochs it is paid in. The default is no bonus.
+
+    ``bp``/``first_epoch``/``last_epoch``: the promo run (both epochs included).
+    ``standing_bp``/``standing_first_epoch``: the standing bonus, from its first epoch on,
+    with no end; outside the promo run only (no stacking)."""
 
     bp: int = 0
     first_epoch: int = 0
     last_epoch: int = 0
+    standing_bp: int = 0
+    standing_first_epoch: int = 0
 
     def __post_init__(self) -> None:
-        for name in ("bp", "first_epoch", "last_epoch"):
+        for name in ("bp", "first_epoch", "last_epoch", "standing_bp", "standing_first_epoch"):
             v = getattr(self, name)
             if type(v) is not int or v < 0:
                 raise PromoBonusError(f"{name} must be a non-negative integer")
         if self.bp > MAX_BONUS_BP:
             raise PromoBonusError(f"a bonus above {MAX_BONUS_BP} bp is refused")
+        if self.standing_bp > MAX_BONUS_BP:
+            raise PromoBonusError(f"a standing bonus above {MAX_BONUS_BP} bp is refused")
         if self.bp and self.last_epoch < self.first_epoch:
             raise PromoBonusError("the last epoch is before the first")
         if self.bp and self.last_epoch - self.first_epoch + 1 > MAX_RUN_EPOCHS:
             raise PromoBonusError(f"a run longer than {MAX_RUN_EPOCHS} epochs is refused")
 
+    @property
+    def any(self) -> bool:
+        """Whether any bonus (the promo run or the standing bonus) is set."""
+        return bool(self.bp or self.standing_bp)
+
     def bp_for(self, epoch_index: int | None) -> int:
         """The bonus, in basis points, for the ledger of epoch ``epoch_index``: ``bp``
-        inside the run, 0 outside it. An unknown epoch (None) is taken as inside: the one
-        caller that cannot know (the pool gate, when the chain is unreadable) must count
-        the bonus rather than let the pool overfill."""
-        if not self.bp:
-            return 0
+        inside the promo run; outside it, ``standing_bp`` from its first epoch on; else 0.
+        An unknown epoch (None) is taken as the largest bonus set: the one caller that
+        cannot know (the pool gate, when the chain is unreadable) must count the bonus
+        rather than let the pool overfill."""
         if epoch_index is None:
+            return max(self.bp, self.standing_bp)
+        if self.bp and self.first_epoch <= epoch_index <= self.last_epoch:
             return self.bp
-        return self.bp if self.first_epoch <= epoch_index <= self.last_epoch else 0
+        if self.standing_bp and epoch_index >= self.standing_first_epoch:
+            return self.standing_bp
+        return 0
 
     def bp_for_open_rows(self, head_epoch: int | None) -> int:
         """The bonus the pool gate counts on the rows not yet in a ledger, with the chain's
@@ -106,19 +130,36 @@ class PromoBonus:
         return max(self.bp_for(head_epoch), self.bp_for(head_epoch - 1))
 
 
-def parse_bonus(text: str | None) -> PromoBonus:
-    """``<bp>:<first epoch>:<last epoch>`` to a ``PromoBonus``; empty is no bonus. Whole
+def parse_bonus(text: str | None, standing: str | None = None) -> PromoBonus:
+    """``<bp>:<first epoch>:<last epoch>`` (the promo run) and, optionally, ``standing``
+    ``<bp>:<first epoch>`` (the standing bonus) to a ``PromoBonus``; empty is none. Whole
     non-negative decimal numbers only; ``0:...`` is refused (leave the setting empty)."""
+    out = PromoBonus()
     text = (text or "").strip()
-    if not text:
-        return PromoBonus()
-    parts = text.split(":")
-    if len(parts) != 3 or any(not p.isascii() or not p.isdigit() for p in parts):
-        raise PromoBonusError("expected <bp>:<first epoch>:<last epoch>, whole numbers")
-    bp, first, last = (int(p) for p in parts)
-    if bp == 0:
-        raise PromoBonusError("a bonus of 0 bp: leave the setting empty for no bonus")
-    return PromoBonus(bp=bp, first_epoch=first, last_epoch=last)
+    if text:
+        parts = text.split(":")
+        if len(parts) != 3 or any(not p.isascii() or not p.isdigit() for p in parts):
+            raise PromoBonusError("expected <bp>:<first epoch>:<last epoch>, whole numbers")
+        bp, first, last = (int(p) for p in parts)
+        if bp == 0:
+            raise PromoBonusError("a bonus of 0 bp: leave the setting empty for no bonus")
+        out = PromoBonus(bp=bp, first_epoch=first, last_epoch=last)
+    standing = (standing or "").strip()
+    if standing:
+        parts = standing.split(":")
+        if len(parts) != 2 or any(not p.isascii() or not p.isdigit() for p in parts):
+            raise PromoBonusError("expected <bp>:<first epoch> for the standing bonus")
+        sbp, sfirst = (int(p) for p in parts)
+        if sbp == 0:
+            raise PromoBonusError("a standing bonus of 0 bp: leave the setting empty for no bonus")
+        out = PromoBonus(
+            bp=out.bp,
+            first_epoch=out.first_epoch,
+            last_epoch=out.last_epoch,
+            standing_bp=sbp,
+            standing_first_epoch=sfirst,
+        )
+    return out
 
 
 def qualifies(row: Mapping[str, Any]) -> bool:

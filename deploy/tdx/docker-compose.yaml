@@ -171,16 +171,24 @@ x-common-env: &common-env
   FUGAL_GATEWAY_MINERS_DENY_FILE: /app/src/deploy/miners/deny.txt
   # The new-miner ramp (docs/MINERS_OPERATIONS.md 6a): credited answers : requests in flight :
   # buyer dollars collected per epoch, per hotkey. Credited answers are served answers paying
-  # customers paid for (registry/ramp.py), at any price. Production tiers (owner, 2026-12-23:
-  # the dollar caps doubled; 21a's were "0:16:30,20:24:60,80:32:120,250:-:-").
+  # customers paid for (registry/ramp.py), at any price. Production tiers (owner, 2026-12-29:
+  # requests in flight doubled and no per-epoch dollar cap, so the pool gate, which closes
+  # every miner at 95% of the epoch's pool, is the only dollar limit; 23a's were
+  # "0:16:60,20:24:120,80:32:240,250:-:-").
   FUGAL_GATEWAY_MINER_RAMP: "1"
-  FUGAL_GATEWAY_MINER_RAMP_TIERS: "0:16:60,20:24:120,80:32:240,250:-:-"
+  FUGAL_GATEWAY_MINER_RAMP_TIERS: "0:32:-,20:48:-,80:64:-,250:-:-"
   # A promo bonus on miner pay (docs/MINERS_OPERATIONS.md 6b; owner, 2026-12-23), written
   # <basis points>:<first epoch>:<last epoch>. In the ledgers of epochs 27195 to 27474
   # (both included: 280 epochs, 14 days) a request that an account that has bought credit
   # paid in full from its credit earns its miner 10% more than its earning, in alpha from
   # the epoch's miner pool; no buyer pays it. It ends by itself after the last epoch.
   FUGAL_GATEWAY_MINER_PROMO_BONUS: "1000:27195:27474"
+  # The standing bonus (docs/MINERS_OPERATIONS.md 6b; owner, 2026-12-29), written
+  # <basis points>:<first epoch>, with no end: from epoch 27475, the first after the promo
+  # run, the same qualifying requests earn their miner 11% more, in alpha from the pool.
+  # In an epoch the promo run covers the promo's rate is paid instead; they never stack.
+  # A later release that drops this line ends the bonus (tests/tdx pins it).
+  FUGAL_GATEWAY_MINER_STANDING_BONUS: "1100:27475"
   # Relay receipts version 2 (go-live item 8): OFF for the first production TD, which
   # soft-launches mechanism 1 on relay image 2 (no receipts). A later frozen compose, once
   # relay image 3 is on the approved list, sets "required" and "2.0.0", and must be live
@@ -347,6 +355,11 @@ services:
       FUGAL_GATEWAY_OPENROUTER_MAX_PRICE: "1"
       FUGAL_GATEWAY_PROMPT_TOKENS: openrouter=in/in,cheaperinference=in/in,saygm=in/in
       FUGAL_GATEWAY_ROUTER_VETTED_SUPPLY: "1"
+      # Router picks may also go to a healthy miner route priced at or under the pick's bill
+      # cap whose relay carries the pick's settings (owner, 2026-12-29; docs/CONTRACTS.md 3).
+      # Under relay image 3 no pick qualifies yet: every menu entry sets a reasoning effort
+      # and image 3's SayGM and Venice entries document no reasoning field.
+      FUGAL_GATEWAY_ROUTER_MINER_SUPPLY: "1"
       FUGAL_GATEWAY_SUPPLIER_WATCH_S: "300"
       FUGAL_GATEWAY_KEY_SUPPLIERS: "1"
       # What the house pays per UTC day above the buyer's charge on subsidized routes (the

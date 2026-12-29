@@ -64,15 +64,17 @@ async def test_a_router_answer_with_cached_tokens_is_capped_at_the_cached_price(
     assert official < 10_000 * 1_250_000 + 200 * 10_000_000
 
 
-def test_the_router_cap_is_the_lower_of_menu_and_retail_per_class():
+def test_the_router_cap_is_the_official_row_when_there_is_one():
+    """Owner decision 2026-12-29: the official row alone (until then the lower of menu and
+    official per class, which billed some picks below what their pinned host charged)."""
     menu = PriceRow(in_pico=1_000_000, out_pico=12_000_000, row_id="menu/x", sha256="ab" * 32)
     retail = make_price_row("retail/x", 1_250_000, 10_000_000, 125_000, 1_500_000)
     cap = router_cap(menu, retail, "x@high")
     assert (cap.in_pico, cap.out_pico, cap.cached_in_pico, cap.cache_write_pico) == (
-        1_000_000,
+        1_250_000,
         10_000_000,
         125_000,
-        1_000_000,
+        1_500_000,
     )
     # A model the catalog does not price: menu rates, cache reads at 0 (no published
     # cached rate to promise), writes at the input rate.

@@ -19,6 +19,9 @@ Adapted from fugal-core (Apache-2.0, https://github.com/fugal-ai/fugal-core): th
   row in force as ``provider.max_price`` (review 8, finding 2; operator switch
   ``FUGAL_GATEWAY_OPENROUTER_MAX_PRICE``, on by default). OpenRouter's refusal (404: no
   endpoint at or under it) declines the route: nothing billed, the next route tried.
+- A router pick's pinned call keeps its own provider order and fallback rule, and (owner
+  decision 2026-12-29, the same switch) is sent with the pick's bill cap as
+  ``provider.max_price`` (``official_in_force``), so it never costs more than it can bill.
 - Routes come from the configuration given to the constructor. ``stream`` also accepts a
   route built elsewhere (the selection package may build the pinned route per pick), as
   long as its ``supplier_id`` is this one's.
@@ -179,10 +182,25 @@ def official_in_force(catalog: Any, clock: Callable[[], dt.datetime] | None = No
     """A route's official row in force now: its product's retail row at this instant
     (``in_force``: a maker's time windows) at its base tier (``for_input(0)``). THE row both
     the zero-retention watch compares listings against and a plain route sends as its
-    ``provider.max_price``; None for a product without one."""
+    ``provider.max_price``; None for a product without one.
+
+    A router pick's pinned call (``route.pinned``; owner decision 2026-12-29) gets the
+    pick's bill cap at its base tier instead (``billing.pricing.router_cap``): the picked
+    model's official row (its product's retail row, else the catalog's ``official_rows``
+    entry) when the catalog has one, else the route's own price row, the entry's menu
+    price. So the pinned call never reaches a host dearer than the pick can bill."""
     now = clock or (lambda: dt.datetime.now(dt.UTC))
 
     def official_for(route: SupplierRoute) -> PriceRow | None:
+        if route.pinned:
+            model = route.upstream_model
+            product = catalog.products.get(model) if model else None
+            retail = getattr(product, "retail", None)
+            if retail is None and model:
+                retail = (getattr(catalog, "official_rows", None) or {}).get(model)
+            if retail is None:
+                return route.price
+            return retail.in_force(now()).for_input(0)
         product = catalog.products.get(route.product_id)
         retail = getattr(product, "retail", None)
         return None if retail is None else retail.in_force(now()).for_input(0)
@@ -348,6 +366,23 @@ class OpenRouterSupplier(OpenAICompatibleBase):
                     raise DeclinedNow(MSG_NO_ENDPOINT_AT_PRICE, route.route_id)
                 base["max_price"] = max_price(row)
             out["provider"] = base
+        elif self.limits_pick(route):
+            # A router pick's pinned call (owner decision 2026-12-29): the pick's own
+            # provider order and fallback rule go as they are (they ARE the scored call),
+            # with the pick's bill cap added as ``provider.max_price`` so a pinned host
+            # dearer than the pick can bill is skipped (OpenRouter goes to the next host of
+            # the order under the limit, or answers 404: declined, nothing billed).
+            row = self.official_for(route)
+            if row is None:
+                log.warning(
+                    "route %s: no bill cap to limit the pick's price by; not sent",
+                    route.route_id,
+                )
+                raise DeclinedNow(MSG_NO_ENDPOINT_AT_PRICE, route.route_id)
+            provider = out.get("provider")
+            base = dict(provider) if isinstance(provider, dict) else {}
+            base["max_price"] = max_price(row)
+            out["provider"] = base
         if route.zdr_request:
             # A zero-retention route: EVERY call it makes is restricted to OpenRouter's
             # zero-data-retention endpoints, whatever else the request holds (retries,
@@ -380,6 +415,12 @@ class OpenRouterSupplier(OpenAICompatibleBase):
         ``provider.only``) and not a router pick's pinned call (the selector builds that one
         from the entry's own provider order, ``selection.router_pick.pinned_route``)."""
         return not route.zdr_request and not route.pinned
+
+    def limits_pick(self, route: SupplierRoute) -> bool:
+        """Whether ``route`` is a router pick's pinned call that is sent with the pick's
+        bill cap as ``provider.max_price`` (owner decision 2026-12-29; the same operator
+        switch as plain routes, ``FUGAL_GATEWAY_OPENROUTER_MAX_PRICE``)."""
+        return route.pinned and not route.zdr_request and self.send_max_price
 
     def _headers(self, key: str, stream: bool) -> dict[str, str]:
         return {**super()._headers(key, stream), METADATA_HEADER: "enabled"}
@@ -450,6 +491,8 @@ class OpenRouterSupplier(OpenAICompatibleBase):
         if self.is_plain(route):  # nor these
             assert set(NEVER_PROVIDERS) <= set(body["provider"]["ignore"])
             assert not self.send_max_price or "max_price" in body["provider"]
+        if self.limits_pick(route):
+            assert "max_price" in body["provider"]
         return body
 
     def _declined_status(
@@ -461,7 +504,9 @@ class OpenRouterSupplier(OpenAICompatibleBase):
         zero-retention route is tried; with none, the request fails, never unrestricted."""
         if route.zdr_request and status == 404:
             return MSG_NO_ZDR_ENDPOINT
-        if status == 404 and self.is_plain(route) and self.send_max_price:
+        if status == 404 and (
+            (self.is_plain(route) and self.send_max_price) or self.limits_pick(route)
+        ):
             # A plain route sent with the official price as its limit: OpenRouter has no
             # endpoint at or under it now (its docs do not give the status; 404 is how it
             # answers a restriction no endpoint meets, as for zero retention; the paid

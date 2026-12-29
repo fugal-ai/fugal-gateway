@@ -112,6 +112,7 @@ the credit features) and, by `control`, `FUGAL_GATEWAY_REGISTRY_HOST`,
 | `FUGAL_GATEWAY_MINER_RAMP` | `0` | Control: `1` turns the new-miner ramp on (section 6a): a hotkey that has served little gets a capped share of miner traffic, which grows with its successful answers. Off: no cap, as before. |
 | `FUGAL_GATEWAY_MINER_RAMP_TIERS` | `0:2:5,20:4:20,80:8:80,250:-:-` | Control: the ramp's tiers, comma-separated `successes:concurrent:dollars` (dollars collected per epoch), `-` for no cap. The first tier starts at 0; successes increase; no cap may shrink. A bad list stops `control` from starting. |
 | `FUGAL_GATEWAY_MINER_PROMO_BONUS` | none | Control: a promo bonus on miner pay (section 6b), `<bp>:<first epoch>:<last epoch>`, both epochs included, at most `2000` bp. Example: `1000:27400:27679` pays 10% more in the ledgers of epochs 27400 to 27679. Empty: no bonus. A value that does not parse stops `control`. |
+| `FUGAL_GATEWAY_MINER_STANDING_BONUS` | none | Control: a standing bonus on miner pay (section 6b), `<bp>:<first epoch>`, no end, at most `2000` bp. Paid in every epoch from the first that the promo run does not cover; in a promo epoch the promo's rate is paid instead (no stacking). Example: `1100:27475`. Empty: none. A value that does not parse stops `control`. |
 | `FUGAL_GATEWAY_OFFER_INCREASE_DELAY_S` | `86400` | How long a miner's price increase waits before it applies. |
 | `FUGAL_GATEWAY_MINER_MODEL_IDS` | none | JSON file `{provider: {product id: model id}}`: the exact model id a provider uses for a product, when the catalog has no route of that supplier for it. A relay request carries only such an id (from this file, a catalog route of that supplier, or, for the product's own maker, the product id without its prefix). An offer for a provider with none is shown to the miner as `no_catalog_model_id_for_provider` and serves nothing. |
 | `FUGAL_GATEWAY_NETUID` | `70` | The subnet. |
@@ -495,7 +496,7 @@ from its **credited answers**, and the tier caps how much of the traffic it may 
 - **A tier** (`FUGAL_GATEWAY_MINER_RAMP_TIERS`) caps two things for the hotkey: its
   requests **in flight** at once in the serving process, and the **buyer dollars
   collected** on its answers since the last ledger epoch closed (the pool gate's window,
-  section 6). Defaults (the production setting):
+  section 6). The code's defaults (production differs, below):
 
   | Credited answers | In flight | Collected per epoch | Needs at least |
   |---|---|---|---|
@@ -507,6 +508,13 @@ from its **credited answers**, and the tier caps how much of the traffic it may 
   A mainnet epoch is 360 blocks (about 72 minutes, 20 a day), so a new hotkey can take about
   $100 of buyer spend a day from its first answer, and one serving real customers reaches no
   cap within a day or two of steady paid traffic.
+
+  **Production** (the sealed compose; owner 2026-12-29): `0:32:-,20:48:-,80:64:-,250:-:-`,
+  that is 32, 48 and 64 requests in flight below 20, 80 and 250 credited answers, no cap
+  from 250, and **no per-epoch dollar cap at any tier**. The only dollar limit is the pool
+  gate (section 6), which closes all miners together at 95% of the epoch's pool; one
+  unproven miner may therefore take all miner traffic up to it, bounded by its in-flight
+  cap, failover on error and the flaky/slow rule.
 - **How it applies.** `control` writes each worker's `ramp` (`tier`, `successes`,
   `max_concurrent`, `open`) into every snapshot (every 30 s). The serving process leaves out
   the routes of a hotkey whose `open` is false (until the next epoch) or whose calls in
@@ -545,6 +553,13 @@ before. Rule and wording of record: docs/CONTRACTS.md section 4, "The promo bonu
 - **It ends itself.** The setting has no form without a last epoch, and a run is at most
   600 epochs (30 days). To end it sooner, ship the setting empty or with an earlier last
   epoch; a ledger already published is never rebuilt.
+- **The standing bonus** (`FUGAL_GATEWAY_MINER_STANDING_BONUS`, owner 2026-12-29). The one
+  bonus with no end: `<bp>:<first epoch>`. From its first epoch on, every epoch the promo
+  run does not cover pays it, on the same qualifying requests and with the same cap; a
+  promo epoch pays the promo's rate instead, never both. Production: `1100:27475`, the epoch
+  after the 10% promo's last. It is still a line of the measured compose: a release that
+  drops it ends the bonus, which is why `tests/tdx/test_compose_release.py` pins it. To
+  change it, ship a new value with a first epoch that has not started; announce it first.
 - **Late epochs.** The ledger that pays a request decides. With the receipt bundle off, a
   late epoch is carried into a later ledger and takes that ledger's bonus: the last epoch
   of a run, if late, is paid without it; an epoch from just before the run, if carried into
@@ -661,6 +676,7 @@ applies to it.
 | `finalizer.epochs_recorded` | How many epochs the state directory has a record of. |
 | `finalizer.last_closed`, `last_published` | Epoch indexes. In steady state both move forward once per epoch (72 minutes on mainnet). |
 | `finalizer.promo_bonus` | The promo bonus in force (section 6b): `bp`, `first_epoch`, `last_epoch`; `null` when none is set. |
+| `finalizer.standing_bonus` | The standing bonus in force (section 6b): `bp`, `first_epoch`; `null` when none is set. |
 | `finalizer.open` | Epochs closed but not yet published or declared late. Normally empty or one. |
 | `finalizer.late_waiting` | Late epochs whose earnings are waiting to be carried. Section 9. |
 | `finalizer.conflict`, `dropped` | Epochs in conflict, or given up, among the newest 24. Section 9. |
@@ -785,9 +801,13 @@ fugal-gateway serve --check && fugal-gateway serve
 `control` prints `attestation: MOCK` in capitals. Only a paying buyer reaches a miner, and
 only for a named model whose request holds a reservation at the miner's retail bill:
 free-tier requests never do, and neither does a router pick (`fugal/auto`, or a model name
-the catalog does not list, which becomes a router pick). A router pick could use a miner
-route only if a signed parity record named it, and the parity tool refuses miner routes
-(`docs/PARITY.md`), so today it cannot. "Paying" is paid credit, the stake allowance, or a
+the catalog does not list, which becomes a router pick) unless the router-miner switch is
+on. A router pick can use a miner route if a signed parity record names it (the parity tool
+refuses miner routes, `docs/PARITY.md`), or, since 2026-12-29 with
+`FUGAL_GATEWAY_ROUTER_MINER_SUPPLY=1` and the vetted switch, when the miner's price is at or
+under the pick's bill cap and its relay carries the pick's settings (docs/CONTRACTS.md 3,
+"Vetted miners"). Under relay image 3 no production pick qualifies yet: every menu entry
+sets a reasoning effort, and image 3's SayGM and Venice entries document none. "Paying" is paid credit, the stake allowance, or a
 hotkey's gamma-funded account (`docs/CREDITS_OPERATIONS.md`): all three earn the miner the
 same, on what was collected.
 

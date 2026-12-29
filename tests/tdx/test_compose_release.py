@@ -510,6 +510,27 @@ def test_miner_supply_is_on_with_real_attestation_and_the_d2_providers():
         assert never not in COMPOSE
 
 
+def test_the_miner_pay_and_capacity_settings_are_the_owners():
+    """Owner, 2026-12-29: the 10% promo runs to its last epoch, then the 11% standing bonus
+    with no end; the ramp's requests in flight doubled with no per-epoch dollar cap. A
+    release that drops a line here silently changes miner pay, so the values are pinned."""
+    from fugal_gateway.finalizer.promo import parse_bonus
+    from fugal_gateway.registry.ramp import parse_tiers
+
+    env = _common_env()
+    assert env["FUGAL_GATEWAY_MINER_PROMO_BONUS"] == "1000:27195:27474"
+    assert env["FUGAL_GATEWAY_MINER_STANDING_BONUS"] == "1100:27475"
+    bonus = parse_bonus(
+        env["FUGAL_GATEWAY_MINER_PROMO_BONUS"], env["FUGAL_GATEWAY_MINER_STANDING_BONUS"]
+    )
+    assert [bonus.bp_for(e) for e in (27474, 27475, 30000)] == [1000, 1100, 1100]
+    assert env["FUGAL_GATEWAY_MINER_RAMP_TIERS"] == "0:32:-,20:48:-,80:64:-,250:-:-"
+    parse_tiers(env["FUGAL_GATEWAY_MINER_RAMP_TIERS"])
+    # Router picks may go to vetted miner routes (owner, 2026-12-29).
+    assert 'FUGAL_GATEWAY_ROUTER_MINER_SUPPLY: "1"' in COMPOSE
+    assert 'FUGAL_GATEWAY_ROUTER_VETTED_SUPPLY: "1"' in COMPOSE
+
+
 def test_the_miner_files_the_compose_names_are_baked_and_load():
     from fugal_gateway.control import load_model_ids, load_probe_plan
     from fugal_gateway.registry.terms import Terms

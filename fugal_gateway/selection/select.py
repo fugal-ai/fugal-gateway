@@ -228,6 +228,8 @@ class DefaultSelector:
         pricing: Any = None,
         router_vetted_supply: bool = False,
         subsidy: Any = None,
+        router_miner_supply: bool = False,
+        pick_cap: Callable[[RouterPick], PriceRow | None] | None = None,
     ) -> None:
         """``rng`` breaks price ties (default: the OS random source, so the miner lottery
         cannot be predicted). ``pinned_price`` may supply the menu price of a pick's entry
@@ -258,6 +260,11 @@ class DefaultSelector:
         # Router picks may also be bought from vetted gateway-side suppliers
         # (``vetted_pick_ok``; FUGAL_GATEWAY_ROUTER_VETTED_SUPPLY, off by default).
         self._router_vetted_supply = router_vetted_supply
+        # Router picks may also go to a healthy miner route (``vetted_miner_ok``; owner
+        # decision 2026-12-29, FUGAL_GATEWAY_ROUTER_MINER_SUPPLY, off by default), priced
+        # against the pick's bill cap (``pick_cap``: ``billing.pricing.router_cap``).
+        self._router_miner_supply = router_miner_supply
+        self._pick_cap = pick_cap
         # The daily subsidy allowance (``billing.subsidy.SubsidyBudget``): a subsidized route
         # is offered only while it is open. None: subsidized routes are never offered.
         self._subsidy = subsidy
@@ -448,10 +455,13 @@ class DefaultSelector:
         every rate (the pick is billed against the menu price); and the supplier carries
         every setting of the entry's pinned request but its OpenRouter routing
         (``pick_carry_problems``). The request's own filters (the key's supplier list among
-        them) apply after this, as to every route. Miners keep the parity rule."""
+        them) apply after this, as to every route. A miner route is judged by
+        ``vetted_miner_ok`` instead (2026-12-29)."""
         if not self._router_vetted_supply or r.pinned:
             return False
-        if r.cls in (SupplierClass.MINER, SupplierClass.AGGREGATOR):
+        if r.cls is SupplierClass.MINER:
+            return self.vetted_miner_ok(pick, r)
+        if r.cls is SupplierClass.AGGREGATOR:
             return False
         try:
             if r.product_id != pick_model(pick):
@@ -475,6 +485,64 @@ class DefaultSelector:
         if problems:
             self._warn_once(
                 f"vetted-carry:{r.route_id}:{','.join(problems)}",
+                "%s: cannot serve router picks of this entry: cannot carry %s",
+                r.route_id,
+                ", ".join(problems),
+            )
+            return False
+        return True
+
+    def pick_cap(self, pick: RouterPick) -> PriceRow | None:
+        """The pick's bill cap (``billing.pricing.router_cap``): the picked model's official
+        row, else the entry's menu price. Without a ``pick_cap`` source, the menu price."""
+        source = self._pick_cap or self._pinned_price
+        if source is None:
+            return None
+        try:
+            return source(pick)
+        except Exception:  # a source that cannot say grants nothing
+            log.exception("pick cap lookup failed for %s", pick.entry_id)
+            return None
+
+    def vetted_miner_ok(self, pick: RouterPick, r: SupplierRoute) -> bool:
+        """Whether miner route ``r`` may serve ``pick`` without a parity record (owner
+        decision 2026-12-29, docs/CONTRACTS.md 3): only with ``router_vetted_supply`` AND
+        ``router_miner_supply`` on; a miner route (an attested relay on the approved list,
+        reselling through an accepted provider: SayGM or Venice) of the picked model; its
+        price row (the miner's offer, what the buyer is billed) at or below the pick's bill
+        cap on every rate, so the buyer never pays more than the pick may bill and the
+        miner is never paid above it; and its relay path carries every setting of the
+        entry's pinned request but its OpenRouter routing (``pick_carry_problems`` on the
+        fields less ``provider``, the same carve-out as a vetted supplier: serving the pick
+        through another host is the point). Health, the ramp's caps, the flaky/slow rule and
+        the request's filters apply after this, as to every miner route; the pinned call
+        stays the last fallback. A miner route WITH a parity record keeps the parity rule
+        (``router_refusal``), provider order included."""
+        if not (self._router_vetted_supply and self._router_miner_supply):
+            return False
+        if r.cls is not SupplierClass.MINER or r.pinned:
+            return False
+        try:
+            if r.product_id != pick_model(pick):
+                return False
+        except Exception:
+            return False
+        cap = self.pick_cap(pick)
+        if cap is None or r.price is None or above_retail(r.price, cap):
+            return False
+        supplier = next((s for s in self._suppliers if s.supplier_id == r.supplier_id), None)
+        check = getattr(supplier, "pick_carry_problems", None)
+        if not callable(check):
+            return False
+        fields = {k: v for k, v in pick.request_fields.items() if k != "provider"}
+        try:
+            problems = list(check(r, fields, pick.temperature))
+        except Exception:  # a supplier that cannot say grants nothing
+            log.exception("supplier %s could not check a pick", r.supplier_id)
+            return False
+        if problems:
+            self._warn_once(
+                f"vetted-miner-carry:{r.route_id}:{','.join(problems)}",
                 "%s: cannot serve router picks of this entry: cannot carry %s",
                 r.route_id,
                 ", ".join(problems),

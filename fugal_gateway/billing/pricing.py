@@ -58,7 +58,6 @@ from fugal_gateway.contracts.money import (
     Usage,
     apply_margin,
     apply_markup,
-    lowest,
     price,
     price_for_size,
 )
@@ -424,14 +423,16 @@ def miner_row_above(route: SupplierRoute, retail: PriceRow | None) -> bool:
 
 
 def router_cap(menu: PriceRow | None, retail: PriceRow | None, entry_id: str) -> PriceRow | None:
-    """The cap for a router answer, per token class (2026-12-05): the catalog's official
-    retail row for the picked model (already the row in force), and the entry's menu price,
-    the LOWER of the two on each class. A menu price has no cached or write rate, so with a
-    retail row the official cached and write rates apply. A model the catalog does not
-    price (menu only) has no published cached rate here: its cache reads are capped at 0
-    (the safe side: never above an official cached price, whatever it is), its writes at
-    the input rate. None when neither exists: the pick cannot be reserved, so it is never
-    served. The row is hashed under ``cap/<entry id>``."""
+    """The cap for a router answer, per token class: the catalog's official retail row for
+    the picked model (already the row in force) when there is one, else the entry's menu
+    price (owner decision 2026-12-29; from 2026-12-05 until then the LOWER of the two on
+    each class, which billed some picks below what their pinned host charged: the pinned
+    call now carries this cap as OpenRouter's ``provider.max_price``, so a pick never costs
+    more than it can bill). The market bill is still cost plus the markup under the cap.
+    A model the catalog does not price (menu only) has no published cached rate here: its
+    cache reads are capped at 0 (the safe side: never above an official cached price,
+    whatever it is), its writes at the input rate. None when neither exists: the pick
+    cannot be reserved, so it is never served. The row is hashed under ``cap/<entry id>``."""
     from fugal_gateway.catalog.prices import make_price_row, with_extras
 
     if retail is None and menu is None:
@@ -443,7 +444,8 @@ def router_cap(menu: PriceRow | None, retail: PriceRow | None, entry_id: str) ->
     elif menu is None:
         base, long = retail.for_input(0), retail.long_context
     else:
-        base, long = lowest(retail.for_input(0), menu), retail.long_context
+        # The official row alone (2026-12-29): the menu price only orders the pinned route.
+        base, long = retail.for_input(0), retail.long_context
     row = make_price_row(
         f"cap/{entry_id}",
         base.in_pico,
@@ -453,6 +455,25 @@ def router_cap(menu: PriceRow | None, retail: PriceRow | None, entry_id: str) ->
         base.cache_write_1h_pico,
     )
     return row if long is None else with_extras(row, long_context=long)
+
+
+def router_cap_for(
+    catalog: Any, menu: PriceRow | None, pick: Any, when: Any = None
+) -> PriceRow | None:
+    """``router_cap`` for ``pick`` from ``catalog``: the picked model's retail row (its
+    named product's, else the catalog's ``official_rows`` entry) in force at ``when`` (now
+    by default) and ``menu``, the entry's menu row. THE one lookup: the serving process's
+    ``Gateway.router_cap`` and the selector's ``pick_cap`` both use it."""
+    import datetime as dt
+
+    model = str((getattr(pick, "request_fields", None) or {}).get("model") or "")
+    products = getattr(catalog, "products", None) or {}
+    product = products.get(model) if model else None
+    retail = getattr(product, "retail", None)
+    if retail is None and model:
+        retail = (getattr(catalog, "official_rows", None) or {}).get(model)
+    when = when or dt.datetime.now(dt.UTC)
+    return router_cap(menu, None if retail is None else retail.in_force(when), pick.entry_id)
 
 
 def official_price(retail: PriceRow, usage: Usage, *, cache_requested: bool) -> int:
@@ -634,7 +655,10 @@ def uncapped_routes(routes: Any, products: Mapping[str, Any], config: PricingCon
         if config.policy_for(r.cls) is Policy.LEGACY_MARGIN:
             out.append(r.route_id)
     if config.policy_for(SupplierClass.AGGREGATOR) is Policy.LEGACY_MARGIN:
-        out.append("pinned:aggregator (fugal/auto's router call, capped at the menu price)")
+        out.append(
+            "pinned:aggregator (fugal/auto's router call, capped at the official row, "
+            "else the menu price)"
+        )
     return out
 
 

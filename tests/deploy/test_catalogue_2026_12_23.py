@@ -33,8 +33,9 @@ from tools import catalog_2026_12_23 as STEP
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DEPLOY = ROOT / "deploy"
 FIX = ROOT / "tests" / "fixtures"
-CATALOG_PATH = DEPLOY / "catalog.production.json"
-IDS_PATH = DEPLOY / "miner-model-ids.production.json"
+# The files as 23b shipped them (29a moved on: tests/deploy/test_catalogue_2026_12_29.py).
+CATALOG_PATH = FIX / "deploy" / "catalog.production-2026-12-23b.json"
+IDS_PATH = FIX / "deploy" / "miner-model-ids.production-2026-12-23b.json"
 BEFORE = FIX / "deploy" / "catalog.production-2026-12-21a.json"
 IDS_BEFORE = FIX / "deploy" / "miner-model-ids.production-2026-12-21a.json"
 VENICE = json.loads((FIX / "prices" / "venice_models_2026-12-23_subset.json").read_text())["data"]

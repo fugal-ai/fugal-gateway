@@ -487,27 +487,13 @@ class Gateway:
             return None
 
     def router_cap(self, pick: RouterPick, when: Any = None) -> PriceRow | None:
-        """The official-price cap for a router answer (2026-12-05): the catalog's retail
-        row for the picked model, in force at ``when`` (``billing.pricing.router_cap``),
-        combined per class with the entry's menu price, the lower rate winning. None only
-        when neither exists (such a pick cannot be reserved, so it is never served)."""
-        import datetime as dt
+        """The bill cap for a router answer (``billing.pricing.router_cap``): the catalog's
+        retail row for the picked model, in force at ``when``, when there is one, else the
+        entry's menu price (2026-12-29; until then the lower of the two per class). None
+        only when neither exists (such a pick cannot be reserved, so it is never served)."""
+        from fugal_gateway.billing.pricing import router_cap_for
 
-        from fugal_gateway.billing.pricing import router_cap
-
-        model = str(pick.request_fields.get("model") or "")
-        product = self.catalog.products.get(model) if model else None
-        retail = getattr(product, "retail", None)
-        if retail is None and model:
-            # A menu model that is not a named product: its official row, if the catalog
-            # carries one (``official_rows``, 2026-12-06).
-            retail = (getattr(self.catalog, "official_rows", None) or {}).get(model)
-        when = when or dt.datetime.now(dt.UTC)
-        return router_cap(
-            self.entry_retail(pick),
-            None if retail is None else retail.in_force(when),
-            pick.entry_id,
-        )
+        return router_cap_for(self.catalog, self.entry_retail(pick), pick, when)
 
     def vetted_pick_ok(self, pick: RouterPick, route: SupplierRoute) -> bool:
         """Whether a vetted supplier's ``route`` may serve ``pick`` (the selector's

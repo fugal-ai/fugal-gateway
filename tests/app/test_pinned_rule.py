@@ -50,9 +50,12 @@ async def test_auto_stays_on_the_pinned_route_though_a_cheaper_supplier_sells_th
     assert world.openrouter.calls == 1 and world.cheaper.calls == 0
     (row,) = world.rows()
     assert row["route_id"] == PINNED_ROUTE and row["route_pinned"] == 1
-    # The pinned call is sent as the router pinned it: every field, verbatim.
+    # The pinned call is sent as the router pinned it: every field, verbatim, with the
+    # pick's bill cap added as provider.max_price (owner decision 2026-12-29).
     sent = world.openrouter.requests[0].json
     entry = world.picker.entry_request(W.ENTRY)
+    limit = sent["provider"].pop("max_price")
+    assert set(limit) == {"prompt", "completion"}
     assert {k: sent[k] for k in entry} == entry
     assert sent["usage"] == {"include": True} and sent["stream"] is True
     assert sent["max_tokens"] == entry["max_tokens"] == 32000
@@ -64,6 +67,7 @@ async def test_auto_stays_on_the_pinned_route_though_a_cheaper_supplier_sells_th
     meta = await ask_auto(world)
     sent = world.openrouter.requests[1].json
     free_cap = world.gw.exposure.limits.free_max_tokens
+    assert set(sent["provider"].pop("max_price")) == {"prompt", "completion"}
     assert {k: sent[k] for k in entry} == {**entry, "max_tokens": free_cap}
     await world.settle()
     assert world.rows()[-1]["pay_tier"] == "free"
@@ -104,6 +108,7 @@ async def test_a_capped_request_still_matches_its_entrys_record(world):
     sent = world.openrouter.requests[0].json
     entry = world.picker.entry_request(W.ENTRY)
     assert sent["max_tokens"] == 64 and entry["max_tokens"] == 32000
+    assert set(sent["provider"].pop("max_price")) == {"prompt", "completion"}
     assert {k: sent[k] for k in entry if k != "max_tokens"} == {
         k: v for k, v in entry.items() if k != "max_tokens"
     }

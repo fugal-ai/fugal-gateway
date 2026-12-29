@@ -6,10 +6,11 @@ from __future__ import annotations
 
 import pytest
 
+from fugal_gateway.catalog.prices import make_price_row
 from fugal_gateway.contracts.money import PriceRow
 from fugal_gateway.contracts.types import UpstreamRequest
 from fugal_gateway.suppliers import OpenRouterSupplier, RouteSpec
-from fugal_gateway.suppliers.openrouter import NEVER_PROVIDERS
+from fugal_gateway.suppliers.openrouter import NEVER_PROVIDERS, max_price
 from fugal_gateway.suppliers.zdr_watch import verdicts
 from tests.fakes.upstream import FakeUpstream
 
@@ -92,7 +93,41 @@ def test_a_pinned_call_keeps_its_own_provider_order():
     pinned = replace(sup.routes()[0], pinned=True, route_id="openrouter:pinned:e")
     pin = {"order": ["openai"], "allow_fallbacks": False}
     body = sup.payload(pinned, req(extra={"provider": pin}))
-    assert body["provider"] == pin
+    # Owner decision 2026-12-29: plus the pick's bill cap as max_price (without a catalog,
+    # the route's own price row, the menu price), never an ignore list.
+    assert body["provider"] == {**pin, "max_price": max_price(ROW)}
+
+
+def test_a_pinned_call_without_the_switch_is_sent_as_pinned():
+    from dataclasses import replace
+
+    sup = OpenRouterSupplier(routes=[RouteSpec(product_id=MODEL, price=ROW)], send_max_price=False)
+    pinned = replace(sup.routes()[0], pinned=True, route_id="openrouter:pinned:e")
+    pin = {"order": ["openai"], "allow_fallbacks": False}
+    assert sup.payload(pinned, req(extra={"provider": pin}))["provider"] == pin
+
+
+def test_a_pinned_call_is_limited_at_the_picked_models_official_row():
+    """With a catalog: the picked model's official row (its product, else official_rows),
+    not the menu price on the route; the menu only when the catalog prices neither."""
+    import types
+    from dataclasses import replace
+
+    from fugal_gateway.suppliers.openrouter import official_in_force
+
+    official = make_price_row("retail/x", 150_000, 500_000, 30_000)
+    menu = make_price_row("menu/x", 74_000, 240_000, 0)
+    cat = types.SimpleNamespace(
+        products={"z/flash": types.SimpleNamespace(retail=official)}, official_rows={}
+    )
+    limit = official_in_force(cat)
+    sup = OpenRouterSupplier(routes=[RouteSpec(product_id=MODEL, price=ROW)], official_for=limit)
+    base = replace(sup.routes()[0], pinned=True, route_id="openrouter:pinned:z", price=menu)
+    pin = {"order": ["baidu/fp8"], "allow_fallbacks": False}
+    body = sup.payload(replace(base, upstream_model="z/flash"), req(extra={"provider": pin}))
+    assert body["provider"]["max_price"] == {"prompt": 0.15, "completion": 0.5}
+    body = sup.payload(replace(base, upstream_model="z/other"), req(extra={"provider": pin}))
+    assert body["provider"]["max_price"] == {"prompt": 0.074, "completion": 0.24}
 
 
 def test_the_watch_never_keeps_chutes_or_venice_even_with_no_allow_list():

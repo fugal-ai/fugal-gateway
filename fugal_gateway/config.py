@@ -82,6 +82,10 @@ GATEWAY_ENV: Mapping[str, str] = {
     "a vetted gateway-side supplier (verified, carrying the pick's settings) for the picked "
     "model, besides the pinned call and parity-approved routes (default 0: the pinned-call "
     "rule as before; docs/CONTRACTS.md 3)",
+    "FUGAL_GATEWAY_ROUTER_MINER_SUPPLY": "1 (with FUGAL_GATEWAY_ROUTER_VETTED_SUPPLY) lets a "
+    "router pick be served by a healthy miner route of the picked model priced at or under "
+    "the pick's bill cap whose relay carries the pick's settings, without a parity record "
+    "(owner decision 2026-12-29; default 0: miners need a parity record; docs/CONTRACTS.md 3)",
     "FUGAL_GATEWAY_ZDR_STATE": "path of the file keeping suppliers whose receipt refuted "
     "zero retention across restarts (default: zdr_refuted.json beside the journal; "
     "fugal-gateway zdr-refuted show|clear)",
@@ -630,6 +634,7 @@ class GatewayConfig:
     cancel_usage_window_s: float = 10.0
     zdr_state_path: str = ""
     router_vetted_supply: bool = False
+    router_miner_supply: bool = False
     prices_path: str = ""
     price_refresh_s: float = 0.0
     price_max_step: int = 2
@@ -797,6 +802,7 @@ class GatewayConfig:
             ),
             zdr_state_path=_text(e, "FUGAL_GATEWAY_ZDR_STATE"),
             router_vetted_supply=_flag(e, "FUGAL_GATEWAY_ROUTER_VETTED_SUPPLY", False),
+            router_miner_supply=_flag(e, "FUGAL_GATEWAY_ROUTER_MINER_SUPPLY", False),
             cancel_on_disconnect=frozenset(
                 s.strip()
                 for s in _text(e, "FUGAL_GATEWAY_CANCEL_ON_DISCONNECT").split(",")
@@ -937,6 +943,11 @@ MINER_ENV: Mapping[str, str] = {
     "decision 2026-12-23): in those epochs a request a customer paid in full with bought "
     "credit earns its miner that many basis points more in the epoch's ledger, paid in "
     "alpha from the pool, not by the buyer. At most 2000 bp. Default empty (no bonus)",
+    "FUGAL_GATEWAY_MINER_STANDING_BONUS": "control: a standing bonus on miner pay, "
+    "<bp>:<first epoch> with no end (finalizer/promo.py, owner decision 2026-12-29): from "
+    "that epoch on, the same qualifying requests as the promo earn their miner that many "
+    "basis points more, except in epochs the promo run covers, which pay the promo's bp "
+    "instead (no stacking). At most 2000 bp. Default empty (no standing bonus)",
     "FUGAL_GATEWAY_OFFER_INCREASE_DELAY_S": "control: how long a price increase waits "
     "before it applies (default 86400)",
     "FUGAL_GATEWAY_CHAIN": "serve, control: substrate (default; the real reader) or fake "
@@ -1071,6 +1082,8 @@ class MinerConfig:
     ramp_tiers: str = ""
     # The promo bonus on miner pay (2026-12-23): see MINER_ENV and finalizer/promo.py.
     promo_bonus: str = ""
+    # The standing bonus (2026-12-29): see MINER_ENV and finalizer/promo.py.
+    standing_bonus: str = ""
 
     chain: str = CHAIN_SUBSTRATE
     chain_network: str = "finney"
@@ -1148,6 +1161,13 @@ class MinerConfig:
                 parse_bonus(self.promo_bonus)
             except PromoBonusError as e:
                 raise ConfigError(f"FUGAL_GATEWAY_MINER_PROMO_BONUS: {e}") from None
+        if self.standing_bonus:
+            from fugal_gateway.finalizer.promo import PromoBonusError, parse_bonus
+
+            try:
+                parse_bonus(None, self.standing_bonus)
+            except PromoBonusError as e:
+                raise ConfigError(f"FUGAL_GATEWAY_MINER_STANDING_BONUS: {e}") from None
 
     # ---- where things live under the state directory
 
@@ -1260,6 +1280,7 @@ class MinerConfig:
             ramp=_flag(e, "FUGAL_GATEWAY_MINER_RAMP", False),
             ramp_tiers=_text(e, "FUGAL_GATEWAY_MINER_RAMP_TIERS"),
             promo_bonus=_text(e, "FUGAL_GATEWAY_MINER_PROMO_BONUS"),
+            standing_bonus=_text(e, "FUGAL_GATEWAY_MINER_STANDING_BONUS"),
             chain=_text(e, "FUGAL_GATEWAY_CHAIN", CHAIN_SUBSTRATE).lower(),
             chain_network=_text(e, "FUGAL_GATEWAY_CHAIN_NETWORK", "finney"),
             chain_fallback=_chain_fallback(e),

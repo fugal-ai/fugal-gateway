@@ -312,6 +312,127 @@ LIST_PRICES = {
         None,
         None,
     ),
+    # Since production-2026-12-29a (tests/deploy/test_catalogue_2026_12_29.py): new products
+    # at their makers' official rows (Anthropic and OpenAI read 2026-12-29; the rest as
+    # quoted 2026-12-07). MiMo V2.6 Flash keeps the official row id it had in official_rows.
+    "anthropic/claude-fable-5": (
+        "anthropic-pricing-2026-12-29",
+        10_000_000,
+        50_000_000,
+        1_000_000,
+        12_500_000,
+        20_000_000,
+    ),
+    "anthropic/claude-fable-5.1": (
+        "anthropic-pricing-2026-12-29",
+        10_000_000,
+        50_000_000,
+        250_000,
+        12_500_000,
+        20_000_000,
+    ),
+    "anthropic/claude-opus-5.6": (
+        "anthropic-pricing-2026-12-29",
+        4_000_000,
+        20_000_000,
+        200_000,
+        5_000_000,
+        8_000_000,
+    ),
+    "anthropic/claude-sonnet-5.6": (
+        "anthropic-pricing-2026-12-29",
+        2_000_000,
+        10_000_000,
+        100_000,
+        2_500_000,
+        4_000_000,
+    ),
+    "anthropic/claude-opus-4.7": (
+        "anthropic-pricing-2026-12-29",
+        5_000_000,
+        25_000_000,
+        500_000,
+        6_250_000,
+        10_000_000,
+    ),
+    "anthropic/claude-opus-4.6": (
+        "anthropic-pricing-2026-12-29",
+        5_000_000,
+        25_000_000,
+        500_000,
+        6_250_000,
+        10_000_000,
+    ),
+    "openai/gpt-6-astra": (
+        "openai-pricing-2026-12-29-lc",
+        10_000_000,
+        50_000_000,
+        1_000_000,
+        12_500_000,
+        None,
+    ),
+    "openai/gpt-6-sol": (
+        "openai-pricing-2026-12-29-lc",
+        2_000_000,
+        10_000_000,
+        200_000,
+        2_500_000,
+        None,
+    ),
+    "openai/gpt-6.3-astra": (
+        "openai-pricing-2026-12-29-lc",
+        8_000_000,
+        40_000_000,
+        400_000,
+        10_000_000,
+        None,
+    ),
+    "openai/gpt-5.2": ("openai-pricing-2026-12-29", 1_750_000, 14_000_000, 175_000, None, None),
+    "openai/gpt-5.4-pro": (
+        "openai-pricing-2026-12-29-lc",
+        30_000_000,
+        180_000_000,
+        None,
+        None,
+        None,
+    ),
+    "openai/gpt-5.5-pro": (
+        "openai-pricing-2026-12-29-lc",
+        30_000_000,
+        180_000_000,
+        None,
+        None,
+        None,
+    ),
+    "openai/gpt-5.4-nano": ("openai-pricing-2026-12-29", 200_000, 1_250_000, 20_000, None, None),
+    "z-ai/glm-5.2": ("zai-pricing-2026-12-07", 1_400_000, 4_400_000, 260_000, None, None),
+    "z-ai/glm-4.7": ("zai-pricing-2026-12-07", 600_000, 2_200_000, 110_000, None, None),
+    "qwen/qwen3.8-2.4t-a95b": (
+        "alibaba-pricing-2026-12-07",
+        2_000_000,
+        6_000_000,
+        None,
+        None,
+        None,
+    ),
+    "qwen/qwen3.6-35b-a3b": ("alibaba-pricing-2026-12-15", 375_000, 2_250_000, None, None, None),
+    "moonshotai/kimi-k2.6": (
+        "moonshot-pricing-2026-12-07",
+        950_000,
+        4_000_000,
+        160_000,
+        None,
+        None,
+    ),
+    "tencent/hy4": ("tencent-pricing-2026-12-07", 834_000, 2_501_000, 42_000, None, None),
+    "xiaomi/mimo-v2.6-flash": (
+        "official/xiaomi/mimo-v2.6-flash/maker-endpoint-2026-11-18",
+        140_000,
+        280_000,
+        2_800,
+        None,
+        None,
+    ),
 }
 # How each maker caches (catalog prompt_caching): markers for Anthropic, automatic for the
 # makers whose pages say so, none recorded for the rest (no caching claimed).
@@ -322,10 +443,85 @@ NO_CACHING_CLAIMED = {
     if p.startswith(
         ("qwen/", "minimax/", "tencent/", "meta/", "mistralai/", "amazon/", "obliteratus/")
     )
-} | {"google/gemma-4-26b-a4b-it"}
+} | {"google/gemma-4-26b-a4b-it", "xiaomi/mimo-v2.6-flash"}
 # Sold through Venice only (production-2026-12-23b): neither OpenRouter nor SayGM lists this
 # model, so a miner has no OpenRouter or SayGM id for it.
 VENICE_ONLY_2026_12_23 = {"obliteratus/deepseek-v4.1-flash-1214-obliterated"}
+# Since production-2026-12-29a: products whose retail is Venice's list price (no official row,
+# or Venice above it and SayGM not carrying it). Their rows, read from Venice's saved list,
+# are checked in tests/deploy/test_catalogue_2026_12_29.py; any official row above stays as
+# the record. No caching is claimed for them.
+VENICE_LIST_2026_12_29 = {
+    # Owner decision 2026-12-29: Venice's unrestricted / obliterated / abliterated models.
+    "venice/venice-uncensored-1.2",
+    "venice/venice-uncensored-role-play",
+    "venice/qwen3.6-plus-unrestricted",
+    "abliteration/abliterated-model-large-v2",
+    "abliteration/abliterated-model-large-flash",
+    "abliteration/abliterated-model-large-flash-v2",
+    "aion-labs/aion-3.0",
+    "aion-labs/aion-3.0-mini",
+    "aion-labs/aion-3.5",
+    "aion-labs/aion-3.5-mini",
+    "bytedance/seed-2.1-turbo",
+    "dealignai/deepseek-v4.1-flash-1017-uncensored",
+    "dealignai/deepseek-v4.1-flash-uncensored",
+    "dealignai/glm-5.3-flash-uncensored",
+    "deepseek/deepseek-v3.2",
+    "deepseek/deepseek-v4-flash",
+    "deepseek/deepseek-v4-pro-0813",
+    "deepseek/deepseek-v4.1-flash-1214",
+    "google/gemini-3-flash-preview",
+    "google/gemini-helium",
+    "google/gemma-3-27b-it",
+    "google/gemma-4-26b-a4b-it",
+    "google/gemma-4-31b-it",
+    "meta-llama/llama-3.3-70b-instruct",
+    "meta/muse-glimmer-1.5",
+    "minimax/minimax-m4",
+    "mistralai/mistral-5-flash",
+    "mistralai/mistral-5-nano",
+    "mistralai/mistral-small-3.2-24b-instruct-2506",
+    "moonshotai/kimi-k3.2-flash",
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "olafangensan/glm-4.7-flash-heretic",
+    "openai/gpt-oss-120b",
+    "qwen/qwen3-235b-a22b-instruct-2507",
+    "qwen/qwen3-next-80b-a3b-instruct",
+    "qwen/qwen3-vl-235b-a22b-instruct",
+    "qwen/qwen3.5-35b-a3b",
+    "qwen/qwen3.5-397b-a17b",
+    "qwen/qwen3.6-27b",
+    "qwen/qwen3.7-max",
+    "qwen/qwen3.7-plus",
+    "qwen/qwen3.8-flash",
+    "qwen/qwen3.8-max",
+    "qwen/qwen4-max",
+    "thinkingmachines/inkling-2-mini",
+    "x-ai/grok-4.20",
+    "x-ai/grok-4.5",
+    "x-ai/grok-4.6",
+    "z-ai/glm-4.6",
+    "z-ai/glm-5v-turbo",
+}
+# Products added in 29a that OpenRouter is not used for: no OpenRouter miner id (only Muse
+# Ember and DeepSeek V4 Flash have OpenRouter routes).
+NO_OPENROUTER_ID_2026_12_29 = (
+    (VENICE_LIST_2026_12_29 - {"deepseek/deepseek-v4-flash"})
+    | {p for p, row in LIST_PRICES.items() if row[0].endswith(("-2026-12-29", "-2026-12-29-lc"))}
+    | {
+        "z-ai/glm-5.2",
+        "z-ai/glm-4.7",
+        "z-ai/glm-5.4",
+        "qwen/qwen3.8-2.4t-a95b",
+        "qwen/qwen3.6-35b-a3b",
+        "moonshotai/kimi-k2.6",
+        "tencent/hy4",
+        "xiaomi/mimo-v2.6-flash",
+        "minimax/minimax-m3.1-flash",
+    }
+)
 
 # The products relay image 2 makes possible: not to be installed before image 2's real
 # relay test has served each one (the operator runbook).
@@ -356,6 +552,8 @@ MAX_INPUT = {
     "google/gemini-3.1-pro-preview": 200_000,  # "prompts <= 200k tokens"
     "x-ai/grok-4.3": 199_999,
     "minimax/minimax-m3": 512_000,  # "<= 512k input tokens"
+    # Back since production-2026-12-29a with the 10a product's prompt cap (its >200K tier).
+    "meta/muse-ember": 200_000,
 }
 # Off sale since production-2026-12-13a (neither Venice nor SayGM carries them). Their list
 # prices stay above as the record; muse-ember's 200K limit went with it.
@@ -384,7 +582,13 @@ OFF_SALE_2026_12_14 = {
 # Back on sale since production-2026-12-15a (owner decision 2026-12-15): through OpenRouter,
 # which lists them at xAI's official row (tests/deploy/test_catalogue_2026_12_15.py).
 BACK_ON_SALE_2026_12_15 = {"x-ai/grok-4.7", "x-ai/grok-4.3"}
-OFF_SALE = (REMOVED_2026_12_13 | OFF_SALE_2026_12_14) - BACK_ON_SALE_2026_12_15
+# Back on sale since production-2026-12-29a at the same official rows (tools/
+# catalog_2026_12_29.py): GLM-5.4 and MiniMax M3.1 Flash through Venice (and SayGM for GLM),
+# Muse Ember through OpenRouter. Those back at Venice's list are in VENICE_LIST_2026_12_29.
+BACK_ON_SALE_2026_12_29 = {"z-ai/glm-5.4", "minimax/minimax-m3.1-flash", "meta/muse-ember"}
+OFF_SALE = (REMOVED_2026_12_13 | OFF_SALE_2026_12_14) - (
+    BACK_ON_SALE_2026_12_15 | BACK_ON_SALE_2026_12_29
+)
 
 
 def test_the_production_catalog_loads_with_the_lab_and_image_2_models():
@@ -404,6 +608,20 @@ def test_the_production_catalog_loads_with_the_lab_and_image_2_models():
         "minimax",
         "amazon",
         "obliteratus",  # production-2026-12-23b: an obliterated model Venice hosts
+        # production-2026-12-29a: the SayGM + Venice sync
+        "meta",
+        "xiaomi",
+        "tencent",
+        "dealignai",
+        "olafangensan",
+        "mistralai",
+        "thinkingmachines",
+        "bytedance",
+        "aion-labs",
+        "meta-llama",
+        "nvidia",
+        "venice",  # owner 2026-12-29: Venice's own unrestricted models
+        "abliteration",
     }
     assert all(p.retail is not None and p.retail.in_pico > 0 for p in named)
     # Since production-2026-12-13a the site resells Venice (priced from its list) and SayGM
@@ -432,14 +650,23 @@ def test_every_list_price_is_the_one_its_source_gives():
     named = {
         p.id: p for p in catalog.products.values() if p.kind is ProductKind.MODEL and not p.e2ee
     }
-    assert set(named) == set(LIST_PRICES) - OFF_SALE
+    venice_list = VENICE_LIST_2026_12_29
+    assert set(named) - venice_list == set(LIST_PRICES) - OFF_SALE - venice_list
+    assert venice_list <= set(named)
+    for pid in venice_list:
+        assert named[pid].retail.row_id in (
+            f"retail/{pid}/venice-list-2026-12-29",
+            f"retail/{pid}/venice-list-high-2026-12-17",  # the highest observed (Kimi copy)
+        ), pid
+        assert named[pid].prompt_caching is None, pid
     for pid, (tag, pin, pout, cached, write, write_1h) in LIST_PRICES.items():
-        if pid in OFF_SALE:
+        if pid in OFF_SALE or pid in venice_list:
             continue
         # Retail is the maker's row on every rate (never above the official price); for
         # the obliterated model, which has no maker price, Venice's list.
         r = named[pid].retail
-        assert (r.row_id, r.in_pico, r.out_pico) == (f"retail/{pid}/{tag}", pin, pout), pid
+        row_id = tag if tag.startswith("official/") else f"retail/{pid}/{tag}"
+        assert (r.row_id, r.in_pico, r.out_pico) == (row_id, pin, pout), pid
         assert (r.cached_in_pico, r.cache_write_pico, r.cache_write_1h_pico) == (
             cached,
             write,
@@ -555,8 +782,13 @@ def test_a_miner_route_gets_each_providers_exact_model_id():
         ("venice", "x-ai/grok-4.7"): "grok-4-7",
         ("venice", "x-ai/grok-4.3"): "grok-4-3",
         ("saygm", "anthropic/claude-opus-5.5"): "claude-opus-5-5",
-        # Since 21a SayGM no longer lists claude-fable-5-2: no SayGM id (not offerable).
-        ("saygm", "anthropic/claude-fable-5.2"): None,
+        # Since 21a SayGM no longer listed claude-fable-5-2; 29a puts it back (SayGM lists it).
+        ("saygm", "anthropic/claude-fable-5.2"): "claude-fable-5-2",
+        ("venice", "deepseek/deepseek-v4-flash"): "deepseek-v4-flash",
+        ("saygm", "deepseek/deepseek-v4.1-flash-1214"): "deepseek-v4.1-flash-1214",
+        ("venice", "meta/muse-ember"): None,  # OpenRouter only: not on mechanism 1
+        ("saygm", "meta/muse-ember"): None,
+        ("openrouter", "meta/muse-ember"): "meta/muse-ember",
         ("saygm", "openai/gpt-6.1-terra"): "gpt-6.1-terra",
         ("openrouter", "google/gemini-4-hydrogen"): "google/gemini-4-hydrogen",
         ("openrouter", "anthropic/claude-sonnet-5.5"): "anthropic/claude-sonnet-5.5",
@@ -584,7 +816,11 @@ def test_a_miner_route_gets_each_providers_exact_model_id():
         r.product_id for r in catalog.routes if r.supplier_id == "venice"
     }
     assert set(doc["openrouter"]) == (
-        set(catalog.products) - {AUTO_PRODUCT_ID} - e2ee - VENICE_ONLY_2026_12_23
+        set(catalog.products)
+        - {AUTO_PRODUCT_ID}
+        - e2ee
+        - VENICE_ONLY_2026_12_23
+        - NO_OPENROUTER_ID_2026_12_29
     )
     assert not VENICE_ONLY_2026_12_23 & set(doc["saygm"])
     assert all(pid == model for pid, model in doc["openrouter"].items())

@@ -121,6 +121,15 @@ def test_the_production_catalog_sets_each_openai_models_documented_maximum():
         "openai/gpt-5.5": None,
         "openai/gpt-5.4": None,
         "openai/gpt-5.4-mini": None,
+        # Added 2026-12-29a, likewise with no capability row.
+        "openai/gpt-6-astra": None,
+        "openai/gpt-6-sol": None,
+        "openai/gpt-6.3-astra": None,
+        "openai/gpt-5.2": None,
+        "openai/gpt-5.4-pro": None,
+        "openai/gpt-5.5-pro": None,
+        "openai/gpt-5.4-nano": None,
+        "openai/gpt-oss-120b": None,
     }
     from fugal_gateway.suppliers.carry import image_tokens_per
 

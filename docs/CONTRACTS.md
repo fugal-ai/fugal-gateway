@@ -419,6 +419,37 @@ counted at the budget it is sent, never at the statistical bound. (3) Public `GE
 one journal reading shared for 1.5 s and 300 a minute per address (429 `address_per_min`);
 keys unchanged; the operator view is unchanged. No stored row, snapshot or hash changes.
 
+Change log: 2026-12-29 (owner decision and owner-approved contract edit, the owner 2026-12-29:
+router picks to vetted miner routes). Section 3: with `FUGAL_GATEWAY_ROUTER_MINER_SUPPLY`
+and the vetted switch on, a miner route may serve a router pick without a parity record when
+priced at or under the pick's bill cap and its relay carries the pick's settings but its
+OpenRouter routing, which is not sent ("Vetted miners"). Under relay image 3 no production
+pick qualifies: every menu entry sets a reasoning effort and image 3's SayGM and Venice
+entries document no reasoning field. No stored row, snapshot or schema changes.
+
+Change log: 2026-12-29 (owner decision and owner-approved contract edit, the owner 2026-12-29:
+the router-pick loss fix). Sections 3 and 4: (1) a router pick's bill cap
+(`billing.pricing.router_cap`) is the catalog's official row for the picked model when it has
+one, else the entry's menu price (since 2026-12-05 it was the lower of the two per class,
+which billed GLM 5.3 Flash and DeepSeek V4 Flash picks below what their pinned OpenRouter
+hosts charged). (2) The pinned call keeps its own provider order and fallback rule and also
+sends that cap, at its base tier, as `provider.max_price` (same switch as plain routes,
+`FUGAL_GATEWAY_OPENROUTER_MAX_PRICE`); OpenRouter then skips a pinned host dearer than the
+cap, and its 404 (none at or under it) declines the pinned call: nothing billed, 503 to the
+buyer when no route is left. The market bill is still cost plus the markup under the cap,
+so a buyer of an entry whose menu price is below the official row may pay more than the
+menu price (never more than the official row, never more than cost plus 5%). The router
+still scores on its menu prices. No stored row, snapshot or schema changes.
+
+Change log: 2026-12-29 (owner decision and owner-approved contract edit, the owner 2026-12-29:
+a standing bonus on miner pay). Sections 4 and 8: a second setting,
+`FUGAL_GATEWAY_MINER_STANDING_BONUS` (`<bp>:<first epoch>`, no end, at most 2000 bp; off by
+default), pays the same qualifying requests the promo bonus does, from its first epoch on, in
+every epoch the promo run does not cover; in a promo epoch the promo's bp is paid instead
+(never both). Same rounding, same pool bound, same receipts rule; no schema, stored row or
+file layout changes, and with the setting empty every artifact byte is what it was.
+Validators need no change. Production: `1100:27475` after the promo run `1000:27195:27474`.
+
 Change log: 2026-12-23 (owner decision and owner-approved contract edit, the owner 2026-12-23:
 a promo bonus on miner pay). Sections 4 and 8: for a stated run of epochs
 (`FUGAL_GATEWAY_MINER_PROMO_BONUS`, `<bp>:<first epoch>:<last epoch>`; off by default) the
@@ -1256,7 +1287,10 @@ in the production catalog.
   this off). A route without an official row is declined, never sent unlimited. An
   aggregator 404 on such a call (no endpoint at or under the limit) declines the route
   (`MSG_NO_ENDPOINT_AT_PRICE`, `ErrorKind.SKIP`: nothing billed, the next route tried,
-  nothing marked); with none left the buyer gets 503 `MSG_UNAVAILABLE`.
+  nothing marked); with none left the buyer gets 503 `MSG_UNAVAILABLE`. A router pick's
+  pinned call (2026-12-29) gets no ignore list (its provider order is the scored call) but
+  does send `provider.max_price`: the pick's bill cap (section 4, `router_cap`) at its base
+  tier, so the call never costs more than it can bill; its 404 is handled the same way.
 - **Zero retention by supplier policy** (2026-12-10, additive): catalog `zdr_endpoints: true`
   on an aggregator route of a supplier OTHER than OpenRouter (today: Venice's two models its
   public list marks `model_spec.privacy: "private"`, which Venice runs itself and states it
@@ -1381,7 +1415,22 @@ dropped, and nothing about the settlement, the answer or a retry depends on it.
   the pinned call stays as the last fallback: a refusal on any non-pinned route falls
   through to it while it remains. The router still scores on list prices:
   `p_solve`, `ranked` and `scores_are_odds` are the router's own, for the model, not for
-  the supplier; `served_by` names who served. Miners keep the parity rule.
+  the supplier; `served_by` names who served. **Vetted miners** (owner decision 2026-12-29;
+  `FUGAL_GATEWAY_ROUTER_MINER_SUPPLY=1` with the vetted switch, default off;
+  `DefaultSelector.vetted_miner_ok`): a miner route of the picked model (an attested relay
+  on the approved list, through an accepted provider) may serve the pick without a parity
+  record when (a) its price row, the miner's offer, is at or below the pick's bill cap
+  (section 4, `router_cap`) on every rate, and (b) its relay path carries every setting of
+  the entry's pinned request but its OpenRouter `provider` routing, which is not sent
+  (`pick_carry_problems` on the fields less `provider`; the entry's reasoning setting must
+  be one the relay's upstream entry documents). Health, the ramp, the flaky/slow rule, the
+  request's preset and the order by expected charge apply as to every miner route; the
+  pinned call stays the last fallback, and the pick is billed as any miner answer (section
+  4: the miner's price, under the cap). A miner route holding a parity record keeps the
+  parity rule above, its provider order included. Known limit: a miner's relay need not call
+  the host the router scored (the same model, maybe another provider or quantisation); the
+  vetting is the relay attestation, the approved upstream list and the per-answer receipt,
+  not a per-entry equivalence test.
   **`scores_are_odds`** (2026-12-04) is the gateway's rule, not the router's word alone
   (`selection/scores.py`): true only when the router says so AND the head is a research
   head or a subnet head of protocol 3 or 4; false for protocol 5 (a head judged on its real
@@ -1485,15 +1534,15 @@ refused at start-up. Aggregator routes (OpenRouter: the router's pinned call and
 fallbacks) are `legacy_margin` by default; `FUGAL_PRICING_POLICY=aggregator=market` puts them
 on the market rule, capped at the official price (since 2026-12-05 a router pick's cap is
 `billing.pricing.router_cap`: the catalog's official retail row for the picked model, in
-force at the time, combined per token class with the entry's menu price, the lower
-winning; a model the catalog does not price is capped at its menu rates with cache reads at
-0. So the OFFICIAL PRICE of a router answer, what it is capped and held at, is, per token
-class: the lower of the catalog's row for the picked model (a named product's retail or its
-`official_rows` entry) and the router's listed (menu) price for the entry it picked; for a
-model listed in `official_exceptions` (no row) exactly the router's listed price for the
-model it picked, cache reads at 0 (2026-12-06). Above a catalog row's long-context threshold
-the cap is the maker's long-context rates (`retail.long_context`), which are not lowered by
-the menu and can be above the router's listed price. A pick with neither cannot be reserved and
+force at the time, when there is one (2026-12-29; from 2026-12-05 until then combined per
+token class with the entry's menu price, the lower winning); a model the catalog does not
+price is capped at its menu rates with cache reads at 0. So the OFFICIAL PRICE of a router
+answer, what it is capped and held at, is the catalog's row for the picked model (a named
+product's retail or its `official_rows` entry); for a model listed in `official_exceptions`
+(no row) exactly the router's listed price for the model it picked, cache reads at 0
+(2026-12-06). Above a catalog row's long-context threshold the cap is the maker's
+long-context rates (`retail.long_context`). The pinned call sends the same cap's base tier
+as `provider.max_price` (section 3). A pick with neither cannot be reserved and
 is never served, and a market charge with no
 official price raises rather than bill uncapped). The two production settings are
 `deploy/env/pricing.cutover-day.env` (cost x 1.4, uncapped) and
@@ -1527,7 +1576,11 @@ an answer past it could be partly collected and the earning scaled.)
 the epochs named by `FUGAL_GATEWAY_MINER_PROMO_BONUS` (`<bp>:<first epoch>:<last epoch>`,
 both included, at most 2000 bp, never without a last epoch) the epoch artifact pays a
 qualifying request `effective + floor(effective * bonus_bp / 10000)` picodollars. A run is
-at most 600 epochs. A request qualifies when an account that has bought credit paid its
+at most 600 epochs. **The standing bonus** (owner decision 2026-12-29;
+`FUGAL_GATEWAY_MINER_STANDING_BONUS`, `<bp>:<first epoch>`, at most 2000 bp, no last epoch)
+sets `bonus_bp` for every epoch from its first epoch on that the promo run does not cover;
+in a promo epoch the promo's bp is used instead (the two never add). Everything below holds
+for it as written for the promo bonus. A request qualifies when an account that has bought credit paid its
 whole bill from its credit balance: the row is SETTLED on the paid tier with
 `purchased_ever` 1, no part came from a lock allowance (`stake_micro` absent or 0), and
 `collected_micro == bill_micro >= 500` ($0.0005). A request paid from a lock allowance, one
@@ -1691,7 +1744,8 @@ unchanged: its retail is the menu row, which has no cache rates.
 
 **A router pick on a vetted supplier** (section 3, "Auto product") is billed like a
 named-model answer on the route that served it: the route's class policy (market: cost plus
-the class markup), capped at the picked entry's menu price (its list price).
+the class markup), capped at the pick's bill cap (`router_cap`, above: the official row,
+else the menu price).
 
 **Cost from a receipt** (section 3, "Supplier receipts"). For a supplier with a `receipt`
 kind, the call's reported cost is the receipt's `billing.billed_cost_usd` (a decimal string,
@@ -2041,9 +2095,10 @@ w_i         = 65535 * earnings_i // denominator      (at least 1 when earnings_i
 burn        = 65535 - sum(w_i)
 ```
 
-`earnings_i` includes any promo bonus (section 4): the artifact has no separate field for
-it. An artifact of an epoch `E` carries the bonus exactly when `first epoch <= E <= last
-epoch` of the setting in force when it is built; with the receipt bundle each leaf's
+`earnings_i` includes any promo or standing bonus (section 4): the artifact has no separate
+field for it. An artifact of an epoch `E` carries the promo bonus exactly when `first epoch
+<= E <= last epoch` of the setting in force when it is built, and otherwise the standing
+bonus when `E >= ` its first epoch; with the receipt bundle each leaf's
 `earnings_ndollars` is the same per-request figure, so leaves still sum to their rows.
 The ledger that pays a request decides: a late epoch carried into the artifact of `E`
 (no receipt bundle) is paid with `E`'s bonus or lack of one, whatever its own epoch.

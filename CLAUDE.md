@@ -14,8 +14,10 @@ Instructions for coding agents working in this repository.
    exists for that route and request hash, or the route belongs to a gateway-side supplier that
    passed the whitelist due diligence (permission, `supplier-test --all`,
    `verified_against_real_api`, per-answer model and receipt checks) and
-   `FUGAL_GATEWAY_ROUTER_VETTED_SUPPLY` is on. Miner routes still need a parity record. Owner
-   decision, 2026-12-03.
+   `FUGAL_GATEWAY_ROUTER_VETTED_SUPPLY` is on. Owner decision, 2026-12-03. A miner route
+   needs a parity record, or (owner decision 2026-12-29) `FUGAL_GATEWAY_ROUTER_MINER_SUPPLY`
+   on too and `DefaultSelector.vetted_miner_ok`: priced at or under the pick's bill cap and
+   its relay carrying every setting of the pinned request but its OpenRouter routing.
 5. **`docs/CONTRACTS.md` and `contracts/` are frozen.** Propose a change to the maintainers; do
    not edit them inside a feature branch.
 6. **Never log request or response bodies.** Request records hold ids, sizes, token counts
