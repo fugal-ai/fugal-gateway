@@ -5,13 +5,16 @@
 # Every byte here, these comments included, is part of what a reader checks. A release
 # freezes it (deploy/tdx/freeze.sh); never edit a frozen copy.
 #
-# STATUS: RELEASE gateway-tdx-v2026.12.24a, production on api.fugalai.com (blue/green, state
+# STATUS: RELEASE gateway-tdx-v2026.12.29a, production on api.fugalai.com (blue/green, state
 # handed over from the previous release). The images are PUBLIC (Artifact Registry repo
 # fugal-public in fugal-tdx-test; pull by digest) and are built from the public
 # fugal-ai/fugal-gateway and fugal-ai/fugal-core commits named below and in pins.json; the
 # pinned router head is the one file set not in git (deploy/tdx/README.md, "Rebuild and
 # compare"). Release history: deploy/tdx/release-notes/ and the frozen composes beside this
 # file.
+# 29a (2026-12-29; images from public commit 4bd5eb6): the router's forward pass
+# runs on Fugal's GPU host (FUGAL_GATEWAY_ROUTER_REMOTE_* below), with the in-process
+# pass as the fallback; the head, menu and ranking stay in this machine.
 # 24a (2026-12-24; images from public commit 62e5a3e): a promo bonus on miner pay for a
 # stated run of epochs (FUGAL_GATEWAY_MINER_PROMO_BONUS below; docs/CONTRACTS.md section 4,
 # "The promo bonus"), and catalog production-2026-12-23b (one new product, an obliterated
@@ -70,7 +73,7 @@
 # code under it changed. Rebuild them with deploy/tdx/rebuild.sh and compare.
 
 x-gateway-image: &gateway-image
-  image: us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway@sha256:3559d0e5c95f922c7ab041d24c2da0c797bde4492284f3978a5e6cb77f0c3fdb
+  image: us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway@sha256:188392d7855d7375a407297dbeeb956e81176b20230a976cebb6d4a845db7ed7
 
 x-python: &python
   <<: *gateway-image
@@ -239,7 +242,7 @@ services:
   # made in this container and kept in /var/lib/fugal/tls. Ports 80 and 443 are the only
   # public ones besides the operator-only 8444.
   tls:
-    image: us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway-tls@sha256:bf90bd6e37906cc938ac0079081ec716e966882c3fe50316052fa37fc7b8cf79
+    image: us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway-tls@sha256:ce4251706e842f3f1f913f682aba9b0c8f2e9423070af38471c1679c7ac6c475
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -311,6 +314,18 @@ services:
       # The backbone runs in bfloat16 (Intel AMX on the c3 CPU; fugal-core PR #19). Earned on
       # this head: bf16 picks = fp32 picks on the held-out questions (release evidence).
       FUGAL_ROUTER_COMPUTE_DTYPE: bfloat16
+      # The router's forward pass on Fugal's GPU host (selection/remote_router.py; owner,
+      # 2026-12-29): for a fugal/auto pick the question (cut to the 2,048 tokens the router
+      # reads) leaves this machine for the embedding only, over TLS checked against the
+      # one CA baked in the image, to a fugal-core router in strict float32 on a GPU in
+      # Google Cloud (not a TEE). The vector is checked here before use; the head, menu,
+      # lambda and ranking stay in this process. No token: the host's embed port admits
+      # only the gateway VMs' internal addresses. Any failure (a 2 s timeout, TLS, a bad
+      # answer) runs the in-process bfloat16 pass above, for 30 s.
+      FUGAL_GATEWAY_ROUTER_REMOTE_URL: https://10.142.0.4:8444
+      FUGAL_GATEWAY_ROUTER_REMOTE_CA: /app/src/deploy/router-remote/router-ca.pem
+      FUGAL_GATEWAY_ROUTER_REMOTE_TIMEOUT_S: "2"
+      FUGAL_GATEWAY_ROUTER_REMOTE_COOLDOWN_S: "30"
       # fugal/auto picks once per conversation (handlers/sticky.py): later turns reuse the
       # first pick for an hour after the conversation's last turn.
       FUGAL_GATEWAY_STICKY_PICK_S: "3600"
@@ -431,10 +446,10 @@ services:
       FUGAL_ATTEST_STATE_ROOT: /var/lib/fugal
       FUGAL_ATTEST_PEERS_PUBKEY: b82774d333a616c5cf1ca523e36e931bd997b6eef9806e1179335131aac521aa
       FUGAL_ATTEST_NETWORK: finney
-      FUGAL_ATTEST_RELEASE: gateway-tdx-v2026.12.24a
-      FUGAL_ATTEST_COMMIT: 62e5a3e5b7bdc0e9390992c27c050b13f3d26b15
-      FUGAL_ATTEST_IMAGE: us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway@sha256:3559d0e5c95f922c7ab041d24c2da0c797bde4492284f3978a5e6cb77f0c3fdb
-      FUGAL_ATTEST_APP_COMPOSE_URL: https://github.com/fugal-ai/fugal-gateway/blob/gateway-tdx-v2026.12.24a/deploy/tdx/app-compose.frozen-gateway-tdx-v2026.12.24a.json
+      FUGAL_ATTEST_RELEASE: gateway-tdx-v2026.12.29a
+      FUGAL_ATTEST_COMMIT: 4bd5eb6d2f7de5766e933e71367dc3ab6f9a5ef4
+      FUGAL_ATTEST_IMAGE: us-central1-docker.pkg.dev/fugal-tdx-test/fugal-public/fugal-gateway@sha256:188392d7855d7375a407297dbeeb956e81176b20230a976cebb6d4a845db7ed7
+      FUGAL_ATTEST_APP_COMPOSE_URL: https://github.com/fugal-ai/fugal-gateway/blob/gateway-tdx-v2026.12.29a/deploy/tdx/app-compose.frozen-gateway-tdx-v2026.12.29a.json
 
 volumes:
   fugal:
